@@ -1,0 +1,270 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { motion } from 'framer-motion';
+import { FaUser, FaGamepad, FaTrophy, FaHistory, FaShieldAlt, FaBan } from 'react-icons/fa';
+import toast from 'react-hot-toast';
+import { formatDistanceToNow, format } from 'date-fns';
+import useAuthStore from '../../store/authStore';
+import Navbar from '../../components/layout/Navbar';
+import Modal from '../../components/ui/Modal';
+import api from '../../lib/api';
+import { PageLoader } from '../../components/ui/LoadingSpinner';
+
+export default function ProfilePage() {
+  const router = useRouter();
+  const { user, isInitialized, initialize, balance } = useAuthStore();
+  const [gameHistory, setGameHistory] = useState([]);
+  const [ghPage, setGhPage] = useState(1);
+  const [ghPagination, setGhPagination] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [profileForm, setProfileForm] = useState({ email: '' });
+  const [saving, setSaving] = useState(false);
+  const [showSelfExclude, setShowSelfExclude] = useState(false);
+  const [exDays, setExDays] = useState(30);
+  const [submittingEx, setSubmittingEx] = useState(false);
+  const [walletStats, setWalletStats] = useState(null);
+
+  useEffect(() => { initialize(); }, []);
+  useEffect(() => {
+    if (isInitialized && !user) router.push('/login');
+    if (isInitialized && user) {
+      setProfileForm({ email: user.email || '' });
+      loadAll();
+    }
+  }, [isInitialized, user]);
+
+  useEffect(() => { if (user) loadGameHistory(); }, [ghPage]);
+
+  const loadAll = async () => {
+    setLoading(true);
+    try {
+      const [statsRes] = await Promise.all([api.get('/wallet/stats')]);
+      if (statsRes.data.success) setWalletStats(statsRes.data.data);
+      await loadGameHistory();
+    } catch {}
+    finally { setLoading(false); }
+  };
+
+  const loadGameHistory = async () => {
+    try {
+      const res = await api.get(`/profile/game-history?page=${ghPage}&limit=10`);
+      if (res.data.success) {
+        setGameHistory(res.data.data.games);
+        setGhPagination(res.data.data.pagination);
+      }
+    } catch {}
+  };
+
+  const handleSaveProfile = async () => {
+    setSaving(true);
+    try {
+      const res = await api.patch('/profile/update', profileForm);
+      if (res.data.success) toast.success('Profile updated');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update profile');
+    } finally { setSaving(false); }
+  };
+
+  const handleSelfExclude = async () => {
+    setSubmittingEx(true);
+    try {
+      const res = await api.patch('/profile/self-exclude', { days: exDays });
+      if (res.data.success) {
+        toast.success(`Self-exclusion active for ${exDays} days`);
+        setShowSelfExclude(false);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed');
+    } finally { setSubmittingEx(false); }
+  };
+
+  if (!isInitialized || !user) return <PageLoader />;
+  if (loading) return <><Navbar /><PageLoader /></>;
+
+  const winRate = walletStats?.games_played > 0
+    ? ((walletStats.games_won / walletStats.games_played) * 100).toFixed(1)
+    : '0.0';
+
+  return (
+    <div className="min-h-screen">
+      <Navbar />
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <h1 className="text-3xl font-black text-white mb-8">My Profile</h1>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          {/* Left: profile info */}
+          <div className="space-y-5">
+            {/* Avatar + info */}
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="card text-center">
+              <div className="w-20 h-20 bg-gold-gradient rounded-full flex items-center justify-center mx-auto mb-4 shadow-gold">
+                <span className="text-navy-950 font-black text-3xl">{user.full_name?.[0]}</span>
+              </div>
+              <h2 className="text-xl font-black text-white">{user.full_name}</h2>
+              <p className="text-gold-400 font-medium">{user.player_id}</p>
+              <p className="text-gray-500 text-sm mt-1">{user.phone_number}</p>
+              <div className="flex justify-center gap-2 mt-3">
+                <span className={`status-badge ${user.is_kyc_verified ? 'status-approved' : 'status-pending'}`}>
+                  {user.is_kyc_verified ? '✓ KYC Verified' : 'KYC Pending'}
+                </span>
+                <span className="status-badge status-active">Active</span>
+              </div>
+            </motion.div>
+
+            {/* Stats */}
+            {walletStats && (
+              <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="card">
+                <h3 className="font-bold text-white mb-4">Game Statistics</h3>
+                <div className="space-y-3">
+                  {[
+                    { label: 'Games Played', value: walletStats.games_played, icon: <FaGamepad className="text-blue-400" /> },
+                    { label: 'Games Won', value: walletStats.games_won, icon: <FaTrophy className="text-gold-400" /> },
+                    { label: 'Win Rate', value: `${winRate}%`, icon: <FaShieldAlt className="text-green-400" /> },
+                    { label: 'Total Prizes', value: `${parseFloat(walletStats.total_prize_won || 0).toFixed(2)} ETB`, icon: <FaHistory className="text-purple-400" /> },
+                  ].map((s) => (
+                    <div key={s.label} className="flex items-center justify-between py-2 border-b border-navy-700 last:border-0">
+                      <span className="flex items-center gap-2 text-sm text-gray-400">{s.icon} {s.label}</span>
+                      <span className="font-bold text-white text-sm">{s.value}</span>
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+
+            {/* Edit profile */}
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="card">
+              <h3 className="font-bold text-white mb-4">Edit Profile</h3>
+              <div className="space-y-3">
+                <div>
+                  <label className="label text-xs">Email Address</label>
+                  <input
+                    type="email" placeholder="your@email.com"
+                    value={profileForm.email}
+                    onChange={(e) => setProfileForm({ email: e.target.value })}
+                    className="input-field"
+                  />
+                </div>
+                <button onClick={handleSaveProfile} disabled={saving} className="btn-primary w-full text-sm py-2.5">
+                  {saving ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </motion.div>
+
+            {/* Responsible gaming */}
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="card border-red-900/50">
+              <h3 className="font-bold text-white mb-3 flex items-center gap-2">
+                <FaBan className="text-red-400" size={14} /> Responsible Gaming
+              </h3>
+              <p className="text-xs text-gray-400 mb-3">
+                If you feel you are spending too much, use self-exclusion to temporarily block access to your account.
+              </p>
+              <button onClick={() => setShowSelfExclude(true)} className="btn-danger w-full text-sm py-2.5">
+                Self-Exclude
+              </button>
+            </motion.div>
+          </div>
+
+          {/* Right: game history */}
+          <div className="lg:col-span-2">
+            <div className="card">
+              <h2 className="text-lg font-bold text-white mb-5 flex items-center gap-2">
+                <FaHistory className="text-gray-400" /> Game History
+              </h2>
+
+              {gameHistory.length === 0 ? (
+                <div className="text-center py-16">
+                  <FaGamepad className="text-gray-700 mx-auto mb-3" size={40} />
+                  <p className="text-gray-500">No games played yet</p>
+                  <Link href="/rooms" className="text-gold-400 text-sm mt-2 hover:text-gold-300 inline-block">Browse game rooms →</Link>
+                </div>
+              ) : (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead>
+                        <tr className="border-b border-navy-700">
+                          <th className="table-header text-left">Room</th>
+                          <th className="table-header text-center">Players</th>
+                          <th className="table-header text-right">Entry</th>
+                          <th className="table-header text-right">Result</th>
+                          <th className="table-header text-right hidden sm:table-cell">Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {gameHistory.map((game) => (
+                          <tr key={game.id} className="table-row">
+                            <td className="table-cell">
+                              <div>
+                                <p className="font-medium text-white">{game.room_name}</p>
+                                <span className={`text-xs capitalize tier-badge ${
+                                  game.tier === 'bronze' ? 'badge-bronze' :
+                                  game.tier === 'silver' ? 'badge-silver' :
+                                  game.tier === 'gold' ? 'badge-gold' : 'badge-diamond'
+                                }`}>{game.tier}</span>
+                              </div>
+                            </td>
+                            <td className="table-cell text-center">{game.total_players}</td>
+                            <td className="table-cell text-right text-red-400 font-medium">
+                              -{parseFloat(game.entry_fee_paid).toFixed(2)}
+                            </td>
+                            <td className="table-cell text-right">
+                              {game.is_winner ? (
+                                <span className="text-green-400 font-bold">+{parseFloat(game.prize_won).toFixed(2)} ETB 🏆</span>
+                              ) : (
+                                <span className="text-gray-500">—</span>
+                              )}
+                            </td>
+                            <td className="table-cell text-right text-gray-500 text-xs hidden sm:table-cell">
+                              {formatDistanceToNow(new Date(game.joined_at), { addSuffix: true })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Pagination */}
+                  {ghPagination.pages > 1 && (
+                    <div className="flex items-center justify-between mt-4 pt-4 border-t border-navy-700">
+                      <button disabled={ghPage <= 1} onClick={() => setGhPage(p => p - 1)}
+                        className="btn-secondary text-sm py-1.5 px-3 disabled:opacity-40">← Prev</button>
+                      <span className="text-sm text-gray-400">Page {ghPage} of {ghPagination.pages}</span>
+                      <button disabled={ghPage >= ghPagination.pages} onClick={() => setGhPage(p => p + 1)}
+                        className="btn-secondary text-sm py-1.5 px-3 disabled:opacity-40">Next →</button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
+
+      {/* Self-exclude modal */}
+      <Modal isOpen={showSelfExclude} onClose={() => setShowSelfExclude(false)} title="Self-Exclusion">
+        <div className="space-y-5">
+          <div className="bg-red-950/30 border border-red-800/50 rounded-xl p-4">
+            <p className="text-red-300 text-sm">
+              Self-exclusion will prevent you from playing for the selected period. This cannot be undone until the period expires.
+            </p>
+          </div>
+          <div>
+            <label className="label">Exclusion Period</label>
+            <select value={exDays} onChange={(e) => setExDays(Number(e.target.value))} className="input-field">
+              <option value={1}>1 day</option>
+              <option value={7}>1 week</option>
+              <option value={30}>30 days</option>
+              <option value={90}>90 days</option>
+              <option value={180}>6 months</option>
+              <option value={365}>1 year</option>
+            </select>
+          </div>
+          <button onClick={handleSelfExclude} disabled={submittingEx} className="btn-danger w-full">
+            {submittingEx ? 'Processing...' : `Confirm Self-Exclusion (${exDays} days)`}
+          </button>
+        </div>
+      </Modal>
+    </div>
+  );
+}

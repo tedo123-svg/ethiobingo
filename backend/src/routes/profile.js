@@ -1,0 +1,118 @@
+const express = require('express');
+const { query } = require('../database/db');
+const { authenticate } = require('../middleware/auth');
+
+const router = express.Router();
+
+// GET /api/profile/game-history
+router.get('/game-history', authenticate, async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(50, parseInt(req.query.limit) || 10);
+    const offset = (page - 1) * limit;
+
+    const countRes = await query(
+      'SELECT COUNT(*) FROM game_participants WHERE user_id = $1',
+      [req.user.id]
+    );
+
+    const result = await query(
+      `SELECT p.id, p.entry_fee_paid, p.is_winner, p.prize_won, p.joined_at,
+        s.session_code, s.status, s.total_players, s.total_prize_pool,
+        s.started_at, s.ended_at, s.numbers_called_count,
+        r.name as room_name, r.tier
+       FROM game_participants p
+       JOIN game_sessions s ON s.id = p.session_id
+       JOIN bingo_rooms r ON r.id = s.room_id
+       WHERE p.user_id = $1
+       ORDER BY p.joined_at DESC LIMIT $2 OFFSET $3`,
+      [req.user.id, limit, offset]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        games: result.rows,
+        pagination: {
+          page, limit,
+          total: parseInt(countRes.rows[0].count),
+          pages: Math.ceil(parseInt(countRes.rows[0].count) / limit),
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/profile/notifications
+router.get('/notifications', authenticate, async (req, res, next) => {
+  try {
+    const result = await query(
+      `SELECT id, title, message, type, is_read, metadata, created_at
+       FROM notifications WHERE user_id = $1
+       ORDER BY created_at DESC LIMIT 30`,
+      [req.user.id]
+    );
+
+    res.json({ success: true, data: result.rows });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// PATCH /api/profile/notifications/read
+router.patch('/notifications/read', authenticate, async (req, res, next) => {
+  try {
+    await query(
+      'UPDATE notifications SET is_read = true WHERE user_id = $1 AND is_read = false',
+      [req.user.id]
+    );
+    res.json({ success: true, message: 'Notifications marked as read' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// PATCH /api/profile/update
+router.patch('/update', authenticate, async (req, res, next) => {
+  try {
+    const { email, avatar_url } = req.body;
+    const cleanEmail = typeof email === 'string' ? email.trim() : null;
+
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, message: 'Invalid email address' });
+    }
+
+    await query(
+      'UPDATE users SET email = COALESCE($1, email), avatar_url = COALESCE($2, avatar_url), updated_at = NOW() WHERE id = $3',
+      [cleanEmail || null, avatar_url || null, req.user.id]
+    );
+
+    res.json({ success: true, message: 'Profile updated' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// PATCH /api/profile/self-exclude
+router.patch('/self-exclude', authenticate, async (req, res, next) => {
+  try {
+    const days = parseInt(req.body.days, 10);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) {
+      return res.status(400).json({ success: false, message: 'days must be between 1 and 3650' });
+    }
+
+    const until = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    await query(
+      'UPDATE users SET self_excluded = true, self_exclusion_until = $1 WHERE id = $2',
+      [until, req.user.id]
+    );
+
+    res.json({ success: true, message: `Self-exclusion active for ${days} days` });
+  } catch (error) {
+    next(error);
+  }
+});
+
+module.exports = router;

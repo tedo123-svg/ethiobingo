@@ -1,0 +1,483 @@
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const { v4: uuidv4 } = require('uuid');
+const { query, withTransaction } = require('../database/db');
+const { authenticate, isAdmin } = require('../middleware/auth');
+
+const router = express.Router();
+
+// GET /api/admin/dashboard — full platform stats
+router.get('/dashboard', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const stats = await query(`
+      SELECT
+        (SELECT COUNT(*) FROM users WHERE role = 'player') as total_players,
+        (SELECT COUNT(*) FROM users WHERE role = 'player' AND last_login > NOW() - INTERVAL '24 hours') as active_players_24h,
+        (SELECT COUNT(*) FROM game_participants WHERE joined_at > NOW() - INTERVAL '1 hour') as players_currently_playing,
+        (SELECT COALESCE(SUM(amount), 0) FROM deposits WHERE status = 'approved') as total_deposits_etb,
+        (SELECT COALESCE(SUM(amount), 0) FROM withdrawals WHERE status = 'completed') as total_withdrawals_etb,
+        (SELECT COALESCE(SUM(prize_amount), 0) FROM winners) as total_prizes_paid_etb,
+        (SELECT COALESCE(SUM(platform_commission), 0) FROM game_sessions WHERE status = 'completed') as total_platform_revenue,
+        (SELECT COUNT(*) FROM deposits WHERE status = 'pending') as pending_deposits,
+        (SELECT COUNT(*) FROM withdrawals WHERE status = 'pending') as pending_withdrawals,
+        (SELECT COUNT(*) FROM game_sessions WHERE status IN ('waiting','starting','active')) as active_rooms,
+        (SELECT COUNT(*) FROM game_sessions WHERE status = 'completed') as completed_games,
+        (SELECT COUNT(*) FROM agents WHERE is_active = true) as active_agents,
+        (SELECT COUNT(*) FROM users WHERE account_status = 'suspended') as suspended_accounts
+    `);
+
+    // Recent activity
+    const recentDeposits = await query(`
+      SELECT d.id, d.amount, d.payment_method, d.payment_reference, d.status, d.created_at,
+        u.full_name, u.player_id, a.display_name as agent_name
+      FROM deposits d
+      JOIN users u ON u.id = d.user_id
+      LEFT JOIN agents a ON a.id = d.agent_id
+      ORDER BY d.created_at DESC LIMIT 10
+    `);
+
+    const recentWithdrawals = await query(`
+      SELECT w.id, w.amount, w.status, w.created_at, u.full_name, u.player_id
+      FROM withdrawals w JOIN users u ON u.id = w.user_id
+      ORDER BY w.created_at DESC LIMIT 10
+    `);
+
+    const recentWinners = await query(`
+      SELECT win.id, win.prize_amount, win.winning_pattern, win.created_at,
+        u.full_name, u.player_id, r.name as room_name
+      FROM winners win
+      JOIN users u ON u.id = win.user_id
+      JOIN game_sessions s ON s.id = win.session_id
+      JOIN bingo_rooms r ON r.id = s.room_id
+      ORDER BY win.created_at DESC LIMIT 10
+    `);
+
+    res.json({
+      success: true,
+      data: {
+        stats: stats.rows[0],
+        recentDeposits: recentDeposits.rows,
+        recentWithdrawals: recentWithdrawals.rows,
+        recentWinners: recentWinners.rows,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/admin/players — paginated player list
+router.get('/players', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, parseInt(req.query.limit) || 20);
+    const offset = (page - 1) * limit;
+    const search = req.query.search;
+    const status = req.query.status;
+
+    let where = 'WHERE u.role = \'player\'';
+    const params = [];
+
+    if (search) {
+      params.push(`%${search}%`);
+      where += ` AND (u.full_name ILIKE $${params.length} OR u.phone_number ILIKE $${params.length} OR u.player_id ILIKE $${params.length})`;
+    }
+    if (status) {
+      params.push(status);
+      where += ` AND u.account_status = $${params.length}`;
+    }
+
+    const countRes = await query(`SELECT COUNT(*) FROM users u ${where}`, params);
+    const result = await query(
+      `SELECT u.id, u.player_id, u.full_name, u.phone_number, u.email,
+        u.account_status, u.is_kyc_verified, u.is_phone_verified,
+        u.last_login, u.created_at,
+        w.available_balance, w.total_deposited, w.total_winnings
+       FROM users u
+       LEFT JOIN wallets w ON w.user_id = u.id
+       ${where}
+       ORDER BY u.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, limit, offset]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        players: result.rows,
+        pagination: {
+          page, limit,
+          total: parseInt(countRes.rows[0].count),
+          pages: Math.ceil(parseInt(countRes.rows[0].count) / limit),
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// PATCH /api/admin/players/:id/status — suspend/ban/activate
+router.patch('/players/:id/status', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const { status, reason } = req.body;
+    const validStatuses = ['active', 'suspended', 'banned'];
+    if (!validStatuses.includes(status)) {
+      return res.status(400).json({ success: false, message: 'Invalid status' });
+    }
+
+    await query(
+      "UPDATE users SET account_status = $1, updated_at = NOW() WHERE id = $2 AND role = 'player'",
+      [status, req.params.id]
+    );
+
+    await query(
+      "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata) VALUES ($1, $2, 'user', $3, $4)",
+      [req.user.id, `player_status_${status}`, req.params.id, JSON.stringify({ reason })]
+    );
+
+    res.json({ success: true, message: `Player ${status}` });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/admin/agents — list all agents
+router.get('/agents', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const result = await query(
+      `SELECT a.id, a.agent_code, a.display_name, a.phone_number,
+        a.payment_method, a.payment_account, a.operational_balance,
+        a.total_processed, a.is_active, a.is_online, a.created_at,
+        u.full_name, u.player_id,
+        (SELECT COUNT(*) FROM deposits WHERE agent_id = a.id AND status = 'approved') as approved_deposits,
+        (SELECT COALESCE(SUM(amount), 0) FROM deposits WHERE agent_id = a.id AND status = 'approved') as total_approved_amount
+       FROM agents a
+       JOIN users u ON u.id = a.user_id
+       ORDER BY a.created_at DESC`
+    );
+
+    res.json({ success: true, data: result.rows });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/admin/agents — create a new payment agent
+router.post('/agents', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const {
+      full_name,
+      display_name,
+      phone_number,
+      password,
+      email,
+      payment_account,
+      payment_instructions,
+      daily_limit,
+    } = req.body;
+
+    const cleanPhone = typeof phone_number === 'string' ? phone_number.replace(/[\s-]+/g, '').trim() : '';
+    const cleanName = typeof full_name === 'string' ? full_name.trim() : '';
+    const cleanDisplayName = typeof display_name === 'string' && display_name.trim() ? display_name.trim() : cleanName;
+    const cleanEmail = typeof email === 'string' && email.trim() ? email.trim() : null;
+    const cleanAccount = typeof payment_account === 'string' && payment_account.trim() ? payment_account.trim() : cleanPhone;
+
+    if (!cleanName || !cleanPhone || !password) {
+      return res.status(400).json({ success: false, message: 'full_name, phone_number, and password are required' });
+    }
+    if (String(password).length < 8) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 8 characters' });
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, message: 'Invalid email address' });
+    }
+
+    const parsedLimit = daily_limit !== undefined && daily_limit !== '' ? Number(daily_limit) : 50000;
+    if (!Number.isFinite(parsedLimit) || parsedLimit <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid daily limit' });
+    }
+
+    const existing = await query('SELECT id FROM users WHERE phone_number = $1', [cleanPhone]);
+    if (existing.rows.length > 0) {
+      return res.status(409).json({ success: false, message: 'Phone number already registered' });
+    }
+
+    const instructions = typeof payment_instructions === 'string' && payment_instructions.trim()
+      ? payment_instructions.trim()
+      : `Send payment via TeleBirr to ${cleanAccount} (${cleanDisplayName}). Include your Player ID in the reference.`;
+
+    const passwordHash = await bcrypt.hash(password, parseInt(process.env.BCRYPT_ROUNDS, 10) || 12);
+    const userId = uuidv4();
+    const agentId = uuidv4();
+    const isDemo = process.env.DEMO_MODE === 'true';
+
+    // Generate unique player_id and agent_code
+    let playerId;
+    for (let i = 0; i < 10; i++) {
+      const candidate = `AGT${Math.floor(100000 + Math.random() * 900000)}`;
+      const exists = await query('SELECT id FROM users WHERE player_id = $1', [candidate]);
+      if (exists.rows.length === 0) {
+        playerId = candidate;
+        break;
+      }
+    }
+    if (!playerId) throw new Error('Failed to generate unique agent player ID');
+
+    let agentCode;
+    for (let i = 0; i < 10; i++) {
+      const candidate = `AGT${Math.floor(100 + Math.random() * 900)}`;
+      const exists = await query('SELECT id FROM agents WHERE agent_code = $1', [candidate]);
+      if (exists.rows.length === 0) {
+        agentCode = candidate;
+        break;
+      }
+    }
+    if (!agentCode) throw new Error('Failed to generate unique agent code');
+
+    let createdAgent;
+    await withTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO users (id, player_id, full_name, phone_number, email, password_hash,
+          date_of_birth, is_age_verified, is_phone_verified, is_kyc_verified, account_status, role)
+         VALUES ($1, $2, $3, $4, $5, $6, '1990-01-01', true, true, true, 'active', 'agent')`,
+        [userId, playerId, cleanName, cleanPhone, cleanEmail, passwordHash]
+      );
+
+      await client.query(
+        'INSERT INTO wallets (user_id, available_balance, is_demo) VALUES ($1, 0, $2)',
+        [userId, isDemo]
+      );
+
+      const agentRes = await client.query(
+        `INSERT INTO agents (id, user_id, agent_code, display_name, phone_number,
+          payment_instructions, payment_method, payment_account, daily_limit, is_active, is_online)
+         VALUES ($1, $2, $3, $4, $5, $6, 'TeleBirr', $7, $8, true, true)
+         RETURNING id, agent_code, display_name, phone_number, payment_method, payment_account, daily_limit, is_active, is_online, created_at`,
+        [agentId, userId, agentCode, cleanDisplayName, cleanPhone, instructions, cleanAccount, +parsedLimit.toFixed(2)]
+      );
+      createdAgent = agentRes.rows[0];
+
+      await client.query(
+        "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata) VALUES ($1, 'agent_created', 'agent', $2, $3)",
+        [req.user.id, agentId, JSON.stringify({ agent_code: agentCode, phone: cleanPhone, display_name: cleanDisplayName })]
+      );
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Agent created successfully',
+      data: { ...createdAgent, full_name: cleanName, player_id: playerId },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// PATCH /api/admin/agents/:id/status — activate or suspend an agent
+router.patch('/agents/:id/status', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const { is_active } = req.body;
+    if (typeof is_active !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'is_active boolean is required' });
+    }
+
+    const updated = await withTransaction(async (client) => {
+      const agentRes = await client.query(
+        'UPDATE agents SET is_active = $1, is_online = CASE WHEN $1 = false THEN false ELSE is_online END, updated_at = NOW() WHERE id = $2 RETURNING id, user_id',
+        [is_active, req.params.id]
+      );
+      if (agentRes.rows.length === 0) return null;
+
+      await client.query(
+        'UPDATE users SET account_status = $1, updated_at = NOW() WHERE id = $2',
+        [is_active ? 'active' : 'suspended', agentRes.rows[0].user_id]
+      );
+
+      await client.query(
+        "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata) VALUES ($1, $2, 'agent', $3, $4)",
+        [req.user.id, is_active ? 'agent_activated' : 'agent_suspended', req.params.id, JSON.stringify({ is_active })]
+      );
+      return agentRes.rows[0];
+    });
+
+    if (!updated) {
+      return res.status(404).json({ success: false, message: 'Agent not found' });
+    }
+
+    res.json({ success: true, message: is_active ? 'Agent activated' : 'Agent suspended' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/admin/deposits — paginated deposit list
+router.get('/deposits', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const status = req.query.status;
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, parseInt(req.query.limit) || 20);
+    const offset = (page - 1) * limit;
+
+    let where = '';
+    const params = [];
+    if (status) {
+      params.push(status);
+      where = `WHERE d.status = $${params.length}`;
+    }
+
+    const countRes = await query(`SELECT COUNT(*) FROM deposits d ${where}`, params);
+    const result = await query(
+      `SELECT d.id, d.amount, d.payment_method, d.payment_reference, d.receipt_url, d.status,
+        d.rejection_reason, d.created_at, d.updated_at,
+        u.full_name, u.player_id, u.phone_number,
+        a.display_name as agent_name
+       FROM deposits d
+       JOIN users u ON u.id = d.user_id
+       LEFT JOIN agents a ON a.id = d.agent_id
+       ${where}
+       ORDER BY d.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, limit, offset]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        deposits: result.rows,
+        pagination: {
+          page, limit,
+          total: parseInt(countRes.rows[0].count),
+          pages: Math.ceil(parseInt(countRes.rows[0].count) / limit),
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/admin/games — paginated game history
+router.get('/games', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, parseInt(req.query.limit) || 20);
+    const offset = (page - 1) * limit;
+
+    const countRes = await query('SELECT COUNT(*) FROM game_sessions');
+    const result = await query(
+      `SELECT s.id, s.session_code, s.status, s.total_players, s.total_prize_pool,
+        s.platform_commission, s.winner_prize, s.numbers_called_count,
+        s.started_at, s.ended_at, s.duration_seconds, s.is_demo,
+        r.name as room_name, r.tier, r.entry_fee
+       FROM game_sessions s
+       JOIN bingo_rooms r ON r.id = s.room_id
+       ORDER BY s.created_at DESC LIMIT $1 OFFSET $2`,
+      [limit, offset]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        games: result.rows,
+        pagination: {
+          page, limit,
+          total: parseInt(countRes.rows[0].count),
+          pages: Math.ceil(parseInt(countRes.rows[0].count) / limit),
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/admin/audit-logs
+router.get('/audit-logs', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, parseInt(req.query.limit) || 50);
+    const offset = (page - 1) * limit;
+
+    const countRes = await query('SELECT COUNT(*) FROM audit_logs');
+    const result = await query(
+      `SELECT a.id, a.action, a.entity_type, a.entity_id, a.metadata,
+        a.ip_address, a.created_at,
+        u.full_name, u.player_id, u.role
+       FROM audit_logs a
+       LEFT JOIN users u ON u.id = a.user_id
+       ORDER BY a.created_at DESC LIMIT $1 OFFSET $2`,
+      [limit, offset]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        logs: result.rows,
+        pagination: {
+          page, limit,
+          total: parseInt(countRes.rows[0].count),
+          pages: Math.ceil(parseInt(countRes.rows[0].count) / limit),
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/admin/settings
+router.get('/settings', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const result = await query('SELECT key, value, description, updated_at FROM platform_settings ORDER BY key');
+    res.json({ success: true, data: result.rows });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// PATCH /api/admin/settings/:key
+router.patch('/settings/:key', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const { value } = req.body;
+    if (value === undefined) {
+      return res.status(400).json({ success: false, message: 'value is required' });
+    }
+
+    await query(
+      'UPDATE platform_settings SET value = $1, updated_by = $2, updated_at = NOW() WHERE key = $3',
+      [value, req.user.id, req.params.key]
+    );
+
+    res.json({ success: true, message: 'Setting updated' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/admin/reports/financial
+router.get('/reports/financial', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const { from, to } = req.query;
+    const fromDate = from || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const toDate = to || new Date().toISOString();
+
+    const result = await query(`
+      SELECT
+        DATE(created_at) as date,
+        SUM(CASE WHEN transaction_type = 'deposit' THEN amount ELSE 0 END) as deposits,
+        SUM(CASE WHEN transaction_type = 'withdrawal' THEN amount ELSE 0 END) as withdrawals,
+        SUM(CASE WHEN transaction_type = 'game_entry' THEN amount ELSE 0 END) as game_entries,
+        SUM(CASE WHEN transaction_type = 'prize_win' THEN amount ELSE 0 END) as prizes_paid,
+        COUNT(CASE WHEN transaction_type = 'game_entry' THEN 1 END) as game_count
+      FROM wallet_transactions
+      WHERE created_at BETWEEN $1 AND $2
+      GROUP BY DATE(created_at)
+      ORDER BY date DESC
+    `, [fromDate, toDate]);
+
+    res.json({ success: true, data: result.rows });
+  } catch (error) {
+    next(error);
+  }
+});
+
+module.exports = router;

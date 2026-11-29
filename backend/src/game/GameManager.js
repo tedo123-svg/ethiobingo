@@ -1,0 +1,707 @@
+const { v4: uuidv4 } = require('uuid');
+const { query, withTransaction } = require('../database/db');
+const { generateBingoCard, generateCallingOrder, validateWin } = require('../utils/bingoEngine');
+const { debitWallet, creditWallet } = require('../utils/walletService');
+
+/**
+ * GameManager: manages all in-memory game sessions.
+ */
+class GameManager {
+  constructor(io) {
+    this.io = io;
+    // Map sessionId → { session, room, ticker, remaining, callingOrder, callingInterval, winnerDeclared }
+    this.activeSessions = new Map();
+    // Recover any sessions left mid-flight from a previous server run
+    this.ready = this.recoverStuckSessions().catch((err) => {
+      console.error('Failed to recover stuck sessions:', err.message);
+    });
+  }
+
+  /**
+   * Cancel and refund any 'starting' or 'active' sessions left orphaned in DB after a server restart.
+   */
+  async recoverStuckSessions() {
+    const stuck = await query(
+      "SELECT id, session_code, is_demo FROM game_sessions WHERE status IN ('starting', 'active')"
+    );
+    for (const s of stuck.rows) {
+      await withTransaction(async (client) => {
+        const locked = await client.query(
+          "SELECT id, is_demo FROM game_sessions WHERE id = $1 AND status IN ('starting','active') FOR UPDATE",
+          [s.id]
+        );
+        if (locked.rows.length === 0) return;
+
+        await client.query(
+          "UPDATE game_sessions SET status = 'cancelled', ended_at = NOW(), updated_at = NOW() WHERE id = $1",
+          [s.id]
+        );
+
+        const participants = await client.query(
+          'SELECT user_id, entry_fee_paid FROM game_participants WHERE session_id = $1',
+          [s.id]
+        );
+
+        for (const p of participants.rows) {
+          await creditWallet(client, {
+            userId: p.user_id,
+            amount: parseFloat(p.entry_fee_paid),
+            type: 'refund',
+            referenceId: s.id,
+            referenceType: 'game_session',
+            description: `Refund - game ${s.session_code} interrupted by server restart`,
+            isDemo: s.is_demo,
+          });
+        }
+      });
+      console.log(`[GameManager] Recovered & refunded interrupted session ${s.session_code}`);
+    }
+  }
+
+  /**
+   * Player requests to join a room.
+   * cardNumber: 1–80, chosen by the player to identify their card.
+   */
+  async joinRoom(socket, { roomId, userId, cardNumber }) {
+    try {
+      await this.ready;
+
+      if (!roomId) {
+        return socket.emit('error', { message: 'Room ID is required.' });
+      }
+
+      // Check user status and self-exclusion
+      const userRes = await query(
+        'SELECT self_excluded, self_exclusion_until, account_status FROM users WHERE id = $1',
+        [userId]
+      );
+      const user = userRes.rows[0];
+      if (!user || user.account_status !== 'active') {
+        return socket.emit('error', { message: 'Your account is not active.' });
+      }
+      if (user.self_excluded && (!user.self_exclusion_until || new Date(user.self_exclusion_until) > new Date())) {
+        return socket.emit('error', { message: 'You are self-excluded from playing.' });
+      }
+
+      // Get room config
+      const roomRes = await query('SELECT * FROM bingo_rooms WHERE id = $1 AND is_active = true', [roomId]);
+      if (roomRes.rows.length === 0) {
+        return socket.emit('error', { message: 'Room not found or inactive' });
+      }
+      const room = roomRes.rows[0];
+
+      // If player is already in an active/waiting/starting session for this room, rejoin them cleanly
+      const existingPart = await query(
+        `SELECT s.id as session_id, s.status, s.total_players, s.total_prize_pool, s.winner_prize,
+                s.called_numbers, gp.card_number, gp.auto_mark, bc.card_numbers as card
+         FROM game_participants gp
+         JOIN game_sessions s ON s.id = gp.session_id
+         JOIN bingo_cards bc ON bc.id = gp.card_id
+         WHERE s.room_id = $1 AND s.status IN ('waiting','starting','active') AND gp.user_id = $2
+         ORDER BY gp.joined_at DESC LIMIT 1`,
+        [roomId, userId]
+      );
+
+      if (existingPart.rows.length > 0) {
+        const p = existingPart.rows[0];
+        socket.join(`session:${p.session_id}`);
+        const activeMem = this.activeSessions.get(p.session_id);
+        socket.emit('joined_game', {
+          session_id: p.session_id,
+          room_name: room.name,
+          entry_fee: room.entry_fee,
+          card: p.card,
+          card_number: p.card_number,
+          called_numbers: activeMem?.session?.called_numbers || p.called_numbers || [],
+          total_players: p.total_players,
+          prize_pool: p.total_prize_pool,
+          winner_prize: p.winner_prize,
+          status: p.status,
+          countdown_seconds: activeMem?.remaining || 0,
+          auto_mark: p.auto_mark,
+          rejoined: true,
+        });
+        return;
+      }
+
+      // Validate card number (1–80)
+      const cardNum = parseInt(cardNumber, 10);
+      if (!Number.isInteger(cardNum) || cardNum < 1 || cardNum > 80) {
+        return socket.emit('error', { message: 'Please select a card number between 1 and 80.' });
+      }
+
+      const card = generateBingoCard();
+      const participantId = uuidv4();
+      const cardId = uuidv4();
+      const isDemo = process.env.DEMO_MODE === 'true';
+
+      let session;
+      const outcome = await withTransaction(async (client) => {
+        // Prevent concurrent creation of duplicate waiting sessions for the same room
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [roomId]);
+
+        const existingSession = await client.query(
+          "SELECT * FROM game_sessions WHERE room_id = $1 AND status IN ('waiting','starting') ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
+          [roomId]
+        );
+
+        if (existingSession.rows.length > 0) {
+          session = existingSession.rows[0];
+        } else {
+          const sessionId = uuidv4();
+          const sessionCode = `${room.tier.toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+          const created = await client.query(
+            `INSERT INTO game_sessions (id, room_id, session_code, status, total_players, total_prize_pool,
+              platform_commission, winner_prize, called_numbers, is_demo)
+             VALUES ($1, $2, $3, 'waiting', 0, 0, 0, 0, '{}', $4)
+             RETURNING *`,
+            [sessionId, room.id, sessionCode, isDemo]
+          );
+          session = created.rows[0];
+        }
+
+        if (session.total_players >= room.max_players) {
+          return { error: 'Room is full. Please wait for the next game.' };
+        }
+
+        const cardTaken = await client.query(
+          'SELECT id FROM game_participants WHERE session_id = $1 AND card_number = $2',
+          [session.id, cardNum]
+        );
+        if (cardTaken.rows.length > 0) {
+          return { error: `Card #${cardNum} is already taken. Please choose a different card.` };
+        }
+
+        const tx = await debitWallet(client, {
+          userId,
+          amount: parseFloat(room.entry_fee),
+          type: 'game_entry',
+          referenceId: session.id,
+          referenceType: 'game_session',
+          description: `Entry fee for ${room.name}`,
+          isDemo,
+        });
+
+        await client.query(
+          `INSERT INTO game_participants (id, session_id, user_id, card_id, entry_fee_paid, wallet_transaction_id, auto_mark, is_demo, card_number)
+           VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8)`,
+          [participantId, session.id, userId, cardId, room.entry_fee, tx.transactionId, isDemo, cardNum]
+        );
+
+        await client.query(
+          `INSERT INTO bingo_cards (id, session_id, user_id, participant_id, card_numbers)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [cardId, session.id, userId, participantId, JSON.stringify(card)]
+        );
+
+        const commissionPct = parseFloat(room.platform_commission_percent ?? 15);
+        const newTotal = session.total_players + 1;
+        const newPrizePool = +(parseFloat(session.total_prize_pool) + parseFloat(room.entry_fee)).toFixed(2);
+        const commission = +(newPrizePool * commissionPct / 100).toFixed(2);
+        const winnerPrize = +(newPrizePool - commission).toFixed(2);
+
+        const updated = await client.query(
+          `UPDATE game_sessions SET
+            total_players = $1,
+            total_prize_pool = $2,
+            platform_commission = $3,
+            winner_prize = $4,
+            updated_at = NOW()
+           WHERE id = $5
+           RETURNING *`,
+          [newTotal, newPrizePool, commission, winnerPrize, session.id]
+        );
+        session = updated.rows[0];
+        return { ok: true };
+      });
+
+      if (outcome.error) {
+        return socket.emit('error', { message: outcome.error });
+      }
+
+      // Sync in-memory session if already scheduled
+      const activeMem = this.activeSessions.get(session.id);
+      if (activeMem) {
+        activeMem.session.total_players = session.total_players;
+        activeMem.session.total_prize_pool = session.total_prize_pool;
+        activeMem.session.winner_prize = session.winner_prize;
+      }
+
+      // Join Socket.IO room
+      socket.join(`session:${session.id}`);
+
+      // Send card to player
+      socket.emit('joined_game', {
+        session_id: session.id,
+        room_name: room.name,
+        entry_fee: room.entry_fee,
+        card,
+        card_number: cardNum,
+        called_numbers: activeMem?.session?.called_numbers || session.called_numbers || [],
+        total_players: session.total_players,
+        prize_pool: session.total_prize_pool,
+        winner_prize: session.winner_prize,
+        status: session.status,
+        countdown_seconds: activeMem?.remaining || 0,
+        auto_mark: true,
+      });
+
+      // Broadcast updated player count to room
+      this.io.to(`session:${session.id}`).emit('room_update', {
+        total_players: session.total_players,
+        prize_pool: session.total_prize_pool,
+        winner_prize: session.winner_prize,
+      });
+
+      // Check if we can start
+      if (session.total_players >= room.min_players && session.status === 'waiting') {
+        await this.scheduleStart(session, room);
+      }
+    } catch (error) {
+      console.error('joinRoom error:', error.message);
+      socket.emit('error', { message: error.message || 'Failed to join room' });
+    }
+  }
+
+  /**
+   * Re-attach a reconnected socket to an active/waiting/starting session.
+   */
+  async rejoinSession(socket, { sessionId, userId }) {
+    try {
+      await this.ready;
+      if (!sessionId) return;
+
+      const res = await query(
+        `SELECT s.id as session_id, s.status, s.total_players, s.total_prize_pool, s.winner_prize,
+                s.called_numbers, r.name as room_name, r.entry_fee,
+                gp.card_number, gp.auto_mark, bc.card_numbers as card
+         FROM game_participants gp
+         JOIN game_sessions s ON s.id = gp.session_id
+         JOIN bingo_rooms r ON r.id = s.room_id
+         JOIN bingo_cards bc ON bc.id = gp.card_id
+         WHERE gp.session_id = $1 AND gp.user_id = $2 AND s.status IN ('waiting','starting','active')`,
+        [sessionId, userId]
+      );
+
+      if (res.rows.length === 0) return;
+
+      const row = res.rows[0];
+      socket.join(`session:${sessionId}`);
+      const activeMem = this.activeSessions.get(sessionId);
+
+      socket.emit('joined_game', {
+        session_id: row.session_id,
+        room_name: row.room_name,
+        entry_fee: row.entry_fee,
+        card: row.card,
+        card_number: row.card_number,
+        called_numbers: activeMem?.session?.called_numbers || row.called_numbers || [],
+        total_players: activeMem?.session?.total_players ?? row.total_players,
+        prize_pool: activeMem?.session?.total_prize_pool ?? row.total_prize_pool,
+        winner_prize: activeMem?.session?.winner_prize ?? row.winner_prize,
+        status: activeMem?.session?.status || row.status,
+        countdown_seconds: activeMem?.remaining || 0,
+        auto_mark: row.auto_mark,
+        rejoined: true,
+      });
+    } catch (error) {
+      console.error('rejoinSession error:', error.message);
+    }
+  }
+
+  /**
+   * Schedule game start countdown.
+   */
+  async scheduleStart(session, room) {
+    if (this.activeSessions.has(session.id)) return;
+
+    // Reserve entry synchronously before awaiting DB queries
+    const sessionData = {
+      session,
+      room,
+      ticker: null,
+      remaining: 30,
+      callingOrder: null,
+      callingInterval: null,
+      winnerDeclared: false,
+    };
+    this.activeSessions.set(session.id, sessionData);
+
+    try {
+      const settingRes = await query(
+        "SELECT value FROM platform_settings WHERE key = 'game_start_countdown_seconds'"
+      );
+      const countdownSeconds = Math.max(5, parseInt(settingRes.rows[0]?.value, 10) || 30);
+      sessionData.remaining = countdownSeconds;
+
+      await query(
+        "UPDATE game_sessions SET status = 'starting', updated_at = NOW() WHERE id = $1",
+        [session.id]
+      );
+      session.status = 'starting';
+
+      this.io.to(`session:${session.id}`).emit('game_starting', {
+        countdown_seconds: countdownSeconds,
+        message: `Game starting in ${countdownSeconds} seconds!`,
+      });
+
+      const ticker = setInterval(() => {
+        sessionData.remaining--;
+        this.io.to(`session:${session.id}`).emit('countdown', { remaining: sessionData.remaining });
+        if (sessionData.remaining <= 0) {
+          clearInterval(ticker);
+          sessionData.ticker = null;
+          this.startGame(session, room).catch((err) => {
+            console.error('startGame error:', err.message);
+          });
+        }
+      }, 1000);
+
+      sessionData.ticker = ticker;
+    } catch (error) {
+      this.activeSessions.delete(session.id);
+      throw error;
+    }
+  }
+
+  /**
+   * Start the actual game — begin number calling.
+   */
+  async startGame(session, room) {
+    const sessionData = this.activeSessions.get(session.id);
+    if (!sessionData) return;
+
+    const callingOrder = generateCallingOrder();
+
+    await query(
+      "UPDATE game_sessions SET status = 'active', started_at = NOW(), updated_at = NOW() WHERE id = $1",
+      [session.id]
+    );
+    session.status = 'active';
+    session.started_at = new Date();
+    session.called_numbers = [];
+
+    this.io.to(`session:${session.id}`).emit('game_started', {
+      message: 'The game has started! Good luck!',
+      total_players: session.total_players,
+      prize_pool: session.total_prize_pool,
+    });
+
+    let callingIndex = 0;
+    const intervalMs = (room.number_call_interval_seconds || 5) * 1000;
+
+    const callingInterval = setInterval(async () => {
+      try {
+        if (!this.activeSessions.has(session.id) || session.status !== 'active' || sessionData.winnerDeclared) {
+          clearInterval(callingInterval);
+          return;
+        }
+
+        if (callingIndex >= 75) {
+          clearInterval(callingInterval);
+          await this.endGame(session, 'no_winner');
+          return;
+        }
+
+        const number = callingOrder[callingIndex];
+        callingIndex++;
+
+        session.called_numbers = session.called_numbers || [];
+        session.called_numbers.push(number);
+
+        await query(
+          'UPDATE game_sessions SET called_numbers = array_append(called_numbers, $1), current_number = $1, numbers_called_count = $2, updated_at = NOW() WHERE id = $3',
+          [number, callingIndex, session.id]
+        );
+
+        this.io.to(`session:${session.id}`).emit('number_called', {
+          number,
+          called_count: callingIndex,
+          called_numbers: session.called_numbers,
+        });
+      } catch (err) {
+        console.error(`Number calling error for session ${session.id}:`, err.message);
+      }
+    }, intervalMs);
+
+    sessionData.callingOrder = callingOrder;
+    sessionData.callingInterval = callingInterval;
+    sessionData.callingIndex = 0;
+    sessionData.session = session;
+  }
+
+  /**
+   * Player claims BINGO — server validates.
+   */
+  async claimBingo(socket, { sessionId, userId }) {
+    try {
+      const sessionData = this.activeSessions.get(sessionId);
+      if (!sessionData) {
+        return socket.emit('bingo_rejected', { message: 'No active game session' });
+      }
+
+      const { session } = sessionData;
+      if (session.status !== 'active' || sessionData.winnerDeclared) {
+        return socket.emit('bingo_rejected', { message: 'Game is not active' });
+      }
+
+      // Fetch player's card
+      const cardRes = await query(
+        'SELECT bc.card_numbers, bc.id as card_id FROM bingo_cards bc WHERE bc.session_id = $1 AND bc.user_id = $2',
+        [sessionId, userId]
+      );
+      if (cardRes.rows.length === 0) {
+        return socket.emit('bingo_rejected', { message: 'Card not found' });
+      }
+
+      const card = cardRes.rows[0].card_numbers;
+      const cardId = cardRes.rows[0].card_id;
+      const calledNumbers = session.called_numbers || [];
+
+      // Server-side validation
+      const roomRes = await query('SELECT winning_patterns, platform_commission_percent FROM bingo_rooms WHERE id = $1', [session.room_id]);
+      const patterns = roomRes.rows[0]?.winning_patterns || ['horizontal', 'vertical', 'diagonal', 'full_house'];
+      const commissionPercent = parseFloat(roomRes.rows[0]?.platform_commission_percent ?? 15);
+      const { isWinner, pattern } = validateWin(card, calledNumbers, patterns);
+
+      if (!isWinner) {
+        return socket.emit('bingo_rejected', { message: 'No winning pattern detected on your card.' });
+      }
+
+      const declared = await this.declareWinner({
+        sessionId,
+        userId,
+        cardId,
+        pattern,
+        calledCount: calledNumbers.length,
+        commissionPercent,
+      });
+
+      if (!declared) {
+        return socket.emit('bingo_rejected', { message: 'A winner has already been declared for this game.' });
+      }
+    } catch (error) {
+      console.error('claimBingo error:', error.message);
+      socket.emit('bingo_rejected', { message: 'Error validating your card' });
+    }
+  }
+
+  /**
+   * Declare and process winner with prize distribution atomically.
+   */
+  async declareWinner({ sessionId, userId, cardId, pattern, calledCount, commissionPercent = 15 }) {
+    const sessionData = this.activeSessions.get(sessionId);
+    if (!sessionData || sessionData.winnerDeclared) return false;
+
+    sessionData.winnerDeclared = true;
+    const { session, callingInterval, ticker } = sessionData;
+
+    if (callingInterval) clearInterval(callingInterval);
+    if (ticker) clearInterval(ticker);
+
+    let prizeAmount = 0;
+    let committed = false;
+
+    try {
+      await withTransaction(async (client) => {
+        const sessionRes = await client.query(
+          "SELECT * FROM game_sessions WHERE id = $1 AND status = 'active' FOR UPDATE",
+          [sessionId]
+        );
+        if (sessionRes.rows.length === 0) {
+          return;
+        }
+
+        const existingWinner = await client.query(
+          'SELECT id FROM winners WHERE session_id = $1',
+          [sessionId]
+        );
+        if (existingWinner.rows.length > 0) {
+          return;
+        }
+
+        const liveSession = sessionRes.rows[0];
+        prizeAmount = parseFloat(liveSession.winner_prize);
+        const commissionAmount = parseFloat(liveSession.platform_commission || 0);
+        const isDemo = liveSession.is_demo;
+
+        // Credit winner
+        const tx = await creditWallet(client, {
+          userId,
+          amount: prizeAmount,
+          type: 'prize_win',
+          referenceId: sessionId,
+          referenceType: 'game_session',
+          description: `Bingo prize – ${pattern} – ${liveSession.session_code}`,
+          isDemo,
+        });
+
+        // Credit platform commission to superadmin/owner wallet
+        let commissionTxId = null;
+        if (commissionAmount > 0) {
+          const ownerRes = await client.query(
+            `SELECT u.id
+             FROM users u
+             JOIN wallets w ON w.user_id = u.id
+             WHERE u.role IN ('superadmin', 'admin') AND u.account_status = 'active'
+             ORDER BY CASE WHEN u.role = 'superadmin' THEN 0 ELSE 1 END, u.created_at ASC
+             LIMIT 1`
+          );
+
+          if (ownerRes.rows.length > 0) {
+            const ownerTx = await creditWallet(client, {
+              userId: ownerRes.rows[0].id,
+              amount: commissionAmount,
+              type: 'platform_commission',
+              referenceId: sessionId,
+              referenceType: 'game_session',
+              description: `Platform commission (${commissionPercent}%) – ${liveSession.session_code}`,
+              isDemo,
+            });
+            commissionTxId = ownerTx.transactionId;
+          }
+        }
+
+        // Record winner
+        await client.query(
+          `INSERT INTO winners (session_id, user_id, card_id, winning_pattern, numbers_called_at_win,
+            prize_amount, wallet_transaction_id, is_validated, validated_at, is_demo)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, true, NOW(), $8)`,
+          [sessionId, userId, cardId, pattern, calledCount, prizeAmount, tx.transactionId, isDemo]
+        );
+
+        // Update participant
+        await client.query(
+          'UPDATE game_participants SET is_winner = true, prize_won = $1, prize_transaction_id = $2, bingo_called_at = NOW() WHERE session_id = $3 AND user_id = $4',
+          [prizeAmount, tx.transactionId, sessionId, userId]
+        );
+
+        // Mark card as winning
+        await client.query(
+          'UPDATE bingo_cards SET is_winner = true, winning_pattern = $1, validated_at = NOW() WHERE id = $2',
+          [pattern, cardId]
+        );
+
+        // Complete the session
+        await client.query(
+          `UPDATE game_sessions SET status = 'completed', ended_at = NOW(),
+           duration_seconds = EXTRACT(EPOCH FROM (NOW() - started_at))::int, updated_at = NOW()
+           WHERE id = $1`,
+          [sessionId]
+        );
+
+        // Record prize distribution
+        await client.query(
+          `INSERT INTO prize_distributions (session_id, total_entry_fees, platform_commission_percent,
+            platform_commission_amount, prize_pool, winners_count, prize_per_winner, is_distributed, distributed_at)
+           VALUES ($1, $2, $3, $4, $5, 1, $6, true, NOW())`,
+          [
+            sessionId,
+            liveSession.total_prize_pool,
+            commissionPercent,
+            liveSession.platform_commission,
+            liveSession.winner_prize,
+            prizeAmount,
+          ]
+        );
+
+        // Notify winner
+        await client.query(
+          "INSERT INTO notifications (user_id, title, message, type, metadata) VALUES ($1, 'You Won! 🎉', $2, 'success', $3)",
+          [userId, `Congratulations! You won ${prizeAmount} ETB with a ${pattern} pattern!`,
+           JSON.stringify({ session_id: sessionId, prize: prizeAmount })]
+        );
+
+        // Audit
+        await client.query(
+          "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata) VALUES ($1, 'bingo_winner', 'game_session', $2, $3)",
+          [userId, sessionId, JSON.stringify({
+            prize: prizeAmount,
+            platform_commission: commissionAmount,
+            commission_transaction_id: commissionTxId,
+            pattern,
+            called_count: calledCount,
+          })]
+        );
+
+        committed = true;
+      });
+    } catch (error) {
+      sessionData.winnerDeclared = false;
+      throw error;
+    }
+
+    if (!committed) return false;
+
+    session.status = 'completed';
+
+    const winnerRes = await query('SELECT full_name, player_id FROM users WHERE id = $1', [userId]);
+    const winner = winnerRes.rows[0];
+
+    this.io.to(`session:${sessionId}`).emit('game_over', {
+      winner: {
+        player_id: winner.player_id,
+        name: winner.full_name,
+        pattern,
+        prize: prizeAmount,
+      },
+      message: `🎉 ${winner.full_name} won ${prizeAmount} ETB with ${pattern}!`,
+      called_count: calledCount,
+    });
+
+    this.activeSessions.delete(sessionId);
+    return true;
+  }
+
+  /**
+   * End a game with no winner.
+   */
+  async endGame(session, reason) {
+    session.status = 'completed';
+    const startTime = session.started_at ? new Date(session.started_at) : new Date();
+    const duration = Math.max(0, Math.floor((Date.now() - startTime.getTime()) / 1000));
+
+    await query(
+      `UPDATE game_sessions SET status = 'completed', ended_at = NOW(),
+       duration_seconds = $1, updated_at = NOW() WHERE id = $2`,
+      [duration, session.id]
+    );
+
+    if (reason === 'no_winner') {
+      const participants = await query(
+        'SELECT user_id, entry_fee_paid FROM game_participants WHERE session_id = $1',
+        [session.id]
+      );
+
+      for (const p of participants.rows) {
+        await withTransaction(async (client) => {
+          await creditWallet(client, {
+            userId: p.user_id,
+            amount: parseFloat(p.entry_fee_paid),
+            type: 'refund',
+            referenceId: session.id,
+            referenceType: 'game_session',
+            description: 'Refund - no winner declared',
+            isDemo: session.is_demo,
+          });
+        });
+      }
+
+      this.io.to(`session:${session.id}`).emit('game_over', {
+        winner: null,
+        message: 'Game ended with no winner. Entry fees have been refunded.',
+      });
+    }
+
+    this.activeSessions.delete(session.id);
+  }
+
+  /**
+   * Handle player disconnect.
+   */
+  handleDisconnect(socket, userId) {
+    console.log(`Player ${userId} disconnected from socket ${socket.id}`);
+  }
+}
+
+module.exports = GameManager;
