@@ -22,10 +22,11 @@ function getOrCreateSocket(token) {
 
   const socket = io(getSocketUrl(), {
     auth: { token },
-    transports: ['websocket', 'polling'],
+    transports: ['polling', 'websocket'],
     reconnection: true,
     reconnectionAttempts: 10,
-    reconnectionDelay: 1000,
+    reconnectionDelay: 2000,
+    timeout: 20000,
   });
 
   sharedSocket = socket;

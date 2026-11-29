@@ -10,7 +10,7 @@ export function getApiUrl() {
 }
 
 export function getSocketUrl() {
-  const envUrl = process.env.NEXT_PUBLIC_SOCKET_URL;
+  const envUrl = process.env.NEXT_PUBLIC_SOCKET_URL || process.env.NEXT_PUBLIC_API_URL;
   if (typeof window !== 'undefined') {
     const isLocalhostEnv = !envUrl || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(envUrl);
     if (isLocalhostEnv) {
