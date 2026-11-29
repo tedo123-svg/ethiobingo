@@ -55,7 +55,7 @@ export default function NumberDisplay() {
               initial={{ rotateY: 90, scale: 0.5, opacity: 0 }}
               animate={{ rotateY: 0, scale: 1, opacity: 1 }}
               exit={{ scale: 0.8, opacity: 0 }}
-              transition={{ duration: 0.5, type: 'spring' }}
+              transition={{ duration: 0.2, type: 'spring', stiffness: 300, damping: 20 }}
             >
               <div className={clsx(
                 'w-20 h-20 rounded-full flex flex-col items-center justify-center font-black shadow-gold-lg',

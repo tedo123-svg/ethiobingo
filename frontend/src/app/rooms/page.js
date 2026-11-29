@@ -4,8 +4,9 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
-import { FaShieldAlt } from 'react-icons/fa';
+import { FaShieldAlt, FaGamepad } from 'react-icons/fa';
 import useAuthStore from '../../store/authStore';
+import useGameStore from '../../store/gameStore';
 import { useSocket } from '../../hooks/useSocket';
 import Navbar from '../../components/layout/Navbar';
 import RoomCard from '../../components/game/RoomCard';
@@ -15,8 +16,11 @@ import { PageLoader } from '../../components/ui/LoadingSpinner';
 export default function RoomsPage() {
   const router = useRouter();
   const { user, isInitialized, initialize, balance } = useAuthStore();
+  const { joinedGame } = useGameStore();
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [activeGame, setActiveGame] = useState(null);
+  const [rejoining, setRejoining] = useState(false);
 
   useSocket();
 
@@ -26,7 +30,29 @@ export default function RoomsPage() {
     if (!isInitialized) return;
     if (!user) { router.push('/login'); return; }
     loadRooms();
+    checkActiveGame();
   }, [isInitialized, user]);
+
+  const checkActiveGame = async () => {
+    try {
+      const res = await api.get('/rooms/my-active');
+      if (res.data.success && res.data.data) {
+        setActiveGame(res.data.data);
+      }
+    } catch {}
+  };
+
+  const handleRejoin = async () => {
+    if (!activeGame || rejoining) return;
+    setRejoining(true);
+    try {
+      joinedGame({ ...activeGame, rejoined: true });
+      router.push('/game/active');
+    } catch {
+      toast.error('Failed to rejoin game');
+      setRejoining(false);
+    }
+  };
 
   const loadRooms = async () => {
     try {
@@ -76,6 +102,32 @@ export default function RoomsPage() {
               </p>
             </div>
           </div>
+        )}
+
+        {/* Rejoin active game banner */}
+        {activeGame && !isAdmin && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-6 bg-green-950/40 border border-green-600/50 rounded-2xl p-4 flex items-center justify-between gap-4 flex-wrap"
+          >
+            <div className="flex items-center gap-3">
+              <FaGamepad className="text-green-400 flex-shrink-0" size={22} />
+              <div>
+                <p className="text-green-300 font-bold">You have an active game!</p>
+                <p className="text-green-400/80 text-sm">
+                  {activeGame.room_name} · Card #{activeGame.card_number} · {activeGame.status}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={handleRejoin}
+              disabled={rejoining}
+              className="btn-primary py-2 px-5 text-sm whitespace-nowrap"
+            >
+              {rejoining ? 'Rejoining...' : '▶ Rejoin Game'}
+            </button>
+          </motion.div>
         )}
 
         <div className="mb-8">
