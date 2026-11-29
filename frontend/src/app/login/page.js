@@ -109,12 +109,7 @@ export default function LoginPage() {
             </p>
           </div>
 
-          {/* Demo credentials */}
-          <div className="mt-4 p-3 bg-navy-900 rounded-xl">
-            <p className="text-xs text-gray-500 font-medium mb-2">Demo credentials:</p>
-            <p className="text-xs text-gray-400">Admin: +251900000000 / Admin@123456</p>
-            <p className="text-xs text-gray-400">Agent: +251911000001 / Agent@123456</p>
-          </div>
+
         </div>
 
         <p className="text-center text-xs text-gray-600 mt-6">
