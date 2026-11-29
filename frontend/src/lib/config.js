@@ -16,6 +16,14 @@ export function getSocketUrl() {
     if (isLocalhostEnv) {
       return `${window.location.protocol}//${window.location.hostname}:5000`;
     }
+    // In production, use the env URL but strip any explicit port
+    // so Socket.IO goes through the standard 443 HTTPS port
+    try {
+      const u = new URL(envUrl);
+      return `${u.protocol}//${u.hostname}`;
+    } catch {
+      return envUrl;
+    }
   }
   return envUrl || 'http://localhost:5000';
 }
