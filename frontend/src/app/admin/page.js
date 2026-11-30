@@ -520,6 +520,12 @@ export default function AdminPage() {
                       <td className="table-cell">
                         <p className="font-medium text-white text-sm">{w.full_name}</p>
                         <p className="text-xs text-gray-500">{w.player_id}</p>
+                        {/* Show TeleBirr account on mobile inline */}
+                        <div className="mt-1 sm:hidden">
+                          <p className="text-xs text-gray-500">Send to:</p>
+                          <p className="text-white font-bold text-sm tracking-wide">{w.payment_account}</p>
+                          {w.account_name && <p className="text-xs text-gray-400">{w.account_name}</p>}
+                        </div>
                       </td>
                       <td className="table-cell text-right font-bold text-red-400">{parseFloat(w.amount).toFixed(2)} ETB</td>
                       <td className="table-cell hidden sm:table-cell text-sm">
