@@ -157,34 +157,74 @@ export default function ActiveGamePage() {
               className="bg-navy-800 border-2 border-gold-500 rounded-3xl p-8 text-center max-w-md w-full shadow-gold-lg"
             >
               {winner ? (
-                <>
-                  <div className="text-7xl mb-4">🏆</div>
-                  <h2 className="text-4xl font-black text-gold-gradient mb-3">
-                    {winner.player_id === user.player_id ? 'YOU WON!' : 'Game Over!'}
-                  </h2>
-                  <p className="text-white text-lg mb-1">
-                    <span className="font-bold text-gold-300">{winner.name}</span> wins
-                    with <span className="text-gold-400 font-bold capitalize">{winner.pattern}</span>!
-                  </p>
-                  <p className="text-4xl font-black text-gold-400 my-4">
-                    {parseFloat(winner.prize || 0).toFixed(2)} ETB
-                  </p>
-                  {winner.player_id === user.player_id && (
-                    <p className="text-green-400 text-sm mb-4">🎉 Prize credited to your wallet!</p>
-                  )}
-                </>
+                winner.player_id === user.player_id ? (
+                  // YOU WON
+                  <>
+                    <div className="text-7xl mb-4">🏆</div>
+                    <h2 className="text-4xl font-black text-gold-gradient mb-3">YOU WON!</h2>
+                    <p className="text-gray-300 text-sm mb-1">
+                      Pattern: <span className="text-gold-400 font-bold capitalize">{winner.pattern?.replace('_', ' ')}</span>
+                    </p>
+                    <p className="text-5xl font-black text-gold-400 my-4">
+                      +{parseFloat(winner.prize || 0).toFixed(2)} ETB
+                    </p>
+                    <p className="text-green-400 text-sm mb-6">🎉 Prize credited to your wallet!</p>
+                    <div className="flex gap-3">
+                      <button onClick={() => { resetGame(); refreshBalance(); router.push('/rooms'); }}
+                        className="btn-secondary flex-1 py-3">
+                        Rooms
+                      </button>
+                      <button onClick={() => { resetGame(); refreshBalance(); router.push('/rooms'); }}
+                        className="btn-primary flex-1 py-3 text-lg font-black">
+                        🔄 Play Again
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  // SOMEONE ELSE WON — YOU LOST
+                  <>
+                    <div className="text-7xl mb-4">❌</div>
+                    <h2 className="text-4xl font-black text-red-400 mb-3">You Lost!</h2>
+                    <p className="text-gray-300 text-sm mb-1">
+                      <span className="font-bold text-white">{winner.name}</span> won with{' '}
+                      <span className="text-gold-400 font-bold capitalize">{winner.pattern?.replace('_', ' ')}</span>
+                    </p>
+                    <p className="text-2xl font-bold text-gray-400 my-4">
+                      Prize: {parseFloat(winner.prize || 0).toFixed(2)} ETB
+                    </p>
+                    <p className="text-gray-500 text-sm mb-6">Better luck next time!</p>
+                    <div className="flex gap-3">
+                      <button onClick={() => { resetGame(); refreshBalance(); router.push('/dashboard'); }}
+                        className="btn-secondary flex-1 py-3">
+                        Home
+                      </button>
+                      <button onClick={() => { resetGame(); refreshBalance(); router.push('/rooms'); }}
+                        className="btn-primary flex-1 py-3 text-lg font-black">
+                        🔄 Retry
+                      </button>
+                    </div>
+                  </>
+                )
               ) : (
+                // NO WINNER — REFUNDED
                 <>
                   <div className="text-7xl mb-4">🎱</div>
-                  <h2 className="text-3xl font-black text-white mb-3">Game Ended</h2>
+                  <h2 className="text-3xl font-black text-white mb-3">No Winner</h2>
                   <p className="text-gray-300 text-sm mb-6">
                     All 75 numbers were called with no winner. Your entry fee has been refunded.
                   </p>
+                  <div className="flex gap-3">
+                    <button onClick={() => { resetGame(); refreshBalance(); router.push('/dashboard'); }}
+                      className="btn-secondary flex-1 py-3">
+                      Home
+                    </button>
+                    <button onClick={() => { resetGame(); refreshBalance(); router.push('/rooms'); }}
+                      className="btn-primary flex-1 py-3 text-lg font-black">
+                      🔄 Retry
+                    </button>
+                  </div>
                 </>
               )}
-              <button onClick={handleLeave} className="btn-primary w-full text-lg py-3">
-                Return to Rooms
-              </button>
             </motion.div>
           </motion.div>
         )}
