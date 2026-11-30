@@ -519,11 +519,13 @@ export default function AdminPage() {
                     <tr key={w.id} className="table-row">
                       <td className="table-cell">
                         <p className="font-medium text-white text-sm">{w.full_name}</p>
-                        <p className="text-xs text-gray-500">{w.player_id}</p>
+                        <p className="text-xs text-gray-500">{w.player_id} · {w.phone_number}</p>
                       </td>
                       <td className="table-cell text-right font-bold text-red-400">{parseFloat(w.amount).toFixed(2)} ETB</td>
-                      <td className="table-cell hidden sm:table-cell text-sm text-gray-400">
-                        {w.payment_method} · {w.payment_account}
+                      <td className="table-cell hidden sm:table-cell text-sm">
+                        <p className="text-white font-medium">{w.payment_account}</p>
+                        {w.account_name && <p className="text-xs text-gray-400">{w.account_name}</p>}
+                        <p className="text-xs text-gray-500">{w.payment_method}</p>
                       </td>
                       <td className="table-cell text-center"><StatusBadge status={w.status} /></td>
                       <td className="table-cell text-center">
