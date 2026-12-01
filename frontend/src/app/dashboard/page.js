@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { FaCoins, FaArrowUp, FaArrowDown, FaTrophy, FaGamepad, FaHistory, FaUser } from 'react-icons/fa';
+import { FaCoins, FaArrowUp, FaArrowDown, FaTrophy, FaGamepad, FaHistory, FaUser, FaEye } from 'react-icons/fa';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import useAuthStore from '../../store/authStore';
@@ -20,6 +20,7 @@ export default function DashboardPage() {
   const [stats, setStats] = useState(null);
   const [recentGames, setRecentGames] = useState([]);
   const [recentTx, setRecentTx] = useState([]);
+  const [liveRooms, setLiveRooms] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => { initialize(); }, []);
@@ -31,14 +32,18 @@ export default function DashboardPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [walletRes, statsRes, gamesRes, txRes] = await Promise.all([
+      const [walletRes, statsRes, gamesRes, txRes, roomsRes] = await Promise.all([
         api.get('/wallet'), api.get('/wallet/stats'),
         api.get('/profile/game-history?limit=5'), api.get('/wallet/transactions?limit=5'),
+        api.get('/rooms'),
       ]);
       if (walletRes.data.success) setWallet(walletRes.data.data);
       if (statsRes.data.success) setStats(statsRes.data.data);
       if (gamesRes.data.success) setRecentGames(gamesRes.data.data.games || []);
       if (txRes.data.success) setRecentTx(txRes.data.data.transactions || []);
+      if (roomsRes.data.success) {
+        setLiveRooms(roomsRes.data.data.filter(r => r.session_status === 'active'));
+      }
       refreshBalance();
     } catch { toast.error('Failed to load dashboard data'); }
     finally { setLoading(false); }
@@ -105,6 +110,37 @@ export default function DashboardPage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.3 }} className="lg:col-span-2">
+
+            {/* Live games banner */}
+            {liveRooms.length > 0 && (
+              <div className="card mb-4 border border-green-700/40 bg-green-950/20">
+                <div className="flex items-center gap-2 mb-3">
+                  <span className="w-2.5 h-2.5 bg-green-400 rounded-full animate-pulse" />
+                  <h2 className="text-base font-bold text-green-300">Games Live Now</h2>
+                </div>
+                <div className="space-y-2">
+                  {liveRooms.map(room => (
+                    <div key={room.id} className="flex items-center justify-between bg-navy-900 rounded-xl px-3 py-2 gap-3">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse flex-shrink-0" />
+                        <div>
+                          <p className="text-sm font-bold text-white">{room.name}</p>
+                          <p className="text-xs text-gray-500">
+                            {room.current_players} players · {parseFloat(room.total_prize_pool || 0).toFixed(0)} ETB prize
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => router.push(`/game/watch?sessionId=${room.active_session_id}`)}
+                        className="flex items-center gap-1.5 btn-secondary text-xs py-1.5 px-3 whitespace-nowrap"
+                      >
+                        <FaEye size={11} /> Watch
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="card">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-bold text-white">{t('dashboard.playNow')}</h2>

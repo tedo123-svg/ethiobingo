@@ -17,6 +17,78 @@ import { PageLoader } from '../../../components/ui/LoadingSpinner';
 import api from '../../../lib/api';
 import { useLanguage } from '../../../lib/LanguageContext';
 
+const COLS = ['B','I','N','G','O'];
+const colBg = { B:'bg-blue-600', I:'bg-purple-600', N:'bg-green-600', G:'bg-amber-500', O:'bg-red-600' };
+
+function getWinningCells(card, pattern, calledNumbers) {
+  if (!card || !pattern) return new Set();
+  const called = new Set(calledNumbers);
+  const isCalled = n => n === 0 || called.has(n);
+  const cells = new Set();
+
+  if (pattern === 'horizontal') {
+    for (let r = 0; r < 5; r++) {
+      if (COLS.every(c => isCalled(card[c]?.[r]))) {
+        COLS.forEach(c => cells.add(`${c}-${r}`));
+        break;
+      }
+    }
+  } else if (pattern === 'vertical') {
+    for (const c of COLS) {
+      if (card[c]?.every(isCalled)) {
+        card[c].forEach((_, r) => cells.add(`${c}-${r}`));
+        break;
+      }
+    }
+  } else if (pattern === 'diagonal') {
+    if ([0,1,2,3,4].every(i => isCalled(card[COLS[i]]?.[i]))) {
+      [0,1,2,3,4].forEach(i => cells.add(`${COLS[i]}-${i}`));
+    } else {
+      [0,1,2,3,4].forEach(i => cells.add(`${COLS[4-i]}-${i}`));
+    }
+  } else if (pattern === 'four_corners') {
+    ['B-0','O-0','B-4','O-4'].forEach(c => cells.add(c));
+  } else {
+    // full_house — all cells
+    COLS.forEach(c => [0,1,2,3,4].forEach(r => cells.add(`${c}-${r}`)));
+  }
+  return cells;
+}
+
+function WinnerCardPreview({ card, calledNumbers, pattern }) {
+  if (!card) return null;
+  const called = new Set(calledNumbers);
+  const winCells = getWinningCells(card, pattern, calledNumbers);
+
+  return (
+    <div className="select-none max-w-xs mx-auto">
+      <div className="grid grid-cols-5 gap-0.5 mb-0.5">
+        {COLS.map(c => (
+          <div key={c} className={`${colBg[c]} text-white text-xs font-black h-6 flex items-center justify-center rounded-sm`}>{c}</div>
+        ))}
+      </div>
+      <div className="grid grid-cols-5 gap-0.5">
+        {Array.from({length:5},(_,r) => COLS.map(c => {
+          const num = card[c]?.[r];
+          const isFree = num === 0;
+          const isWin = winCells.has(`${c}-${r}`);
+          const isCalled = isFree || called.has(num);
+          return (
+            <div key={`${c}-${r}`}
+              className={`h-7 flex items-center justify-center text-xs font-bold rounded-sm
+                ${isFree ? 'bg-green-500 text-white' :
+                  isWin ? 'bg-gold-gradient text-navy-950 ring-1 ring-gold-400' :
+                  isCalled ? 'bg-navy-700 text-gray-300' : 'bg-navy-900 text-gray-600'}`}>
+              {isFree ? '★' : num}
+            </div>
+          );
+        }))}
+      </div>
+      <p className="text-center text-xs text-gold-400 mt-1 font-bold capitalize">★ {pattern?.replace('_',' ')} ★</p>
+    </div>
+  );
+}
+
 // Client-side win check
 function checkWin(card, markedNumbers) {
   if (!card) return false;
@@ -193,7 +265,14 @@ export default function ActiveGamePage() {
                       <span className="font-bold text-white">{winner.name}</span> {t('game.winsWith')}{' '}
                       <span className="text-gold-400 font-bold capitalize">{winner.pattern?.replace('_', ' ')}</span>
                     </p>
-                    <p className="text-2xl font-bold text-gray-400 my-4">{parseFloat(winner.prize || 0).toFixed(2)} ETB</p>
+                    <p className="text-2xl font-bold text-gray-400 my-3">{parseFloat(winner.prize || 0).toFixed(2)} ETB</p>
+                    {/* Winner card preview */}
+                    {winner.card && (
+                      <div className="mb-4">
+                        <p className="text-xs text-gray-500 mb-2">Winner's card</p>
+                        <WinnerCardPreview card={winner.card} calledNumbers={winner.called_numbers || calledNumbers} pattern={winner.pattern} />
+                      </div>
+                    )}
                     <p className="text-gray-500 text-sm mb-6">{t('game.betterLuck')}</p>
                     <div className="flex gap-3">
                       <button onClick={() => { resetGame(); refreshBalance(); router.push('/dashboard'); }} className="btn-secondary flex-1 py-3">{t('home')}</button>

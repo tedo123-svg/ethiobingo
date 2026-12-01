@@ -746,12 +746,18 @@ class GameManager {
     const winnerRes = await query('SELECT full_name, player_id FROM users WHERE id = $1', [userId]);
     const winner = winnerRes.rows[0];
 
+    // Fetch winning card to show preview to all players
+    const cardRes = await query('SELECT card_numbers FROM bingo_cards WHERE id = $1', [cardId]);
+    const winningCardNumbers = cardRes.rows[0]?.card_numbers || null;
+
     this.io.to(`session:${sessionId}`).emit('game_over', {
       winner: {
         player_id: winner.player_id,
         name: winner.full_name,
         pattern,
         prize: prizeAmount,
+        card: winningCardNumbers,
+        called_numbers: session.called_numbers || [],
       },
       message: `🎉 ${winner.full_name} won ${prizeAmount} ETB with ${pattern}!`,
       called_count: calledCount,
