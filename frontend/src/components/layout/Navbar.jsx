@@ -47,6 +47,9 @@ export default function Navbar() {
 
   const isActive = (path) => pathname === path || pathname.startsWith(path + '/');
 
+  const isAdmin = user.role === 'admin' || user.role === 'superadmin';
+  const isAdminPage = pathname.startsWith('/admin');
+
   if (!user) return null;
 
   return (
@@ -63,23 +66,27 @@ export default function Navbar() {
 
           {/* Desktop nav links */}
           <div className="hidden md:flex items-center gap-1">
-            <Link href="/dashboard" className={isActive('/dashboard') ? 'nav-link-active' : 'nav-link'}>
-              <FaTachometerAlt size={14} /> Dashboard
-            </Link>
-            <Link href="/rooms" className={isActive('/rooms') ? 'nav-link-active' : 'nav-link'}>
-              <FaGamepad size={14} /> Game Rooms
-            </Link>
-            <Link href="/wallet" className={isActive('/wallet') ? 'nav-link-active' : 'nav-link'}>
-              <FaWallet size={14} /> Wallet
-            </Link>
-            {(user.role === 'admin' || user.role === 'superadmin') && (
+            {!isAdminPage && (
+              <>
+                <Link href="/dashboard" className={isActive('/dashboard') ? 'nav-link-active' : 'nav-link'}>
+                  <FaTachometerAlt size={14} /> Dashboard
+                </Link>
+                <Link href="/rooms" className={isActive('/rooms') ? 'nav-link-active' : 'nav-link'}>
+                  <FaGamepad size={14} /> Game Rooms
+                </Link>
+                <Link href="/wallet" className={isActive('/wallet') ? 'nav-link-active' : 'nav-link'}>
+                  <FaWallet size={14} /> Wallet
+                </Link>
+                {user.role === 'agent' && (
+                  <Link href="/agent" className={isActive('/agent') ? 'nav-link-active' : 'nav-link'}>
+                    <FaShieldAlt size={14} /> Agent Panel
+                  </Link>
+                )}
+              </>
+            )}
+            {isAdmin && (
               <Link href="/admin" className={isActive('/admin') ? 'nav-link-active' : 'nav-link'}>
                 <FaShieldAlt size={14} /> Admin
-              </Link>
-            )}
-            {user.role === 'agent' && (
-              <Link href="/agent" className={isActive('/agent') ? 'nav-link-active' : 'nav-link'}>
-                <FaShieldAlt size={14} /> Agent Panel
               </Link>
             )}
           </div>
@@ -160,27 +167,31 @@ export default function Navbar() {
         {/* Mobile menu */}
         {menuOpen && (
           <div className="md:hidden border-t border-navy-700 py-3 space-y-1">
-            <div className="flex items-center gap-2 px-3 py-2 bg-navy-800 rounded-lg mb-3">
-              <FaCoins className="text-gold-400" size={14} />
-              <span className="text-gold-400 font-bold">{parseFloat(balance || 0).toFixed(2)} ETB</span>
-            </div>
-            <Link href="/dashboard" className="nav-link" onClick={() => setMenuOpen(false)}>
-              <FaTachometerAlt size={14} /> Dashboard
-            </Link>
-            <Link href="/rooms" className="nav-link" onClick={() => setMenuOpen(false)}>
-              <FaGamepad size={14} /> Game Rooms
-            </Link>
-            <Link href="/wallet" className="nav-link" onClick={() => setMenuOpen(false)}>
-              <FaWallet size={14} /> Wallet
-            </Link>
-            {(user.role === 'admin' || user.role === 'superadmin') && (
+            {!isAdminPage && (
+              <>
+                <div className="flex items-center gap-2 px-3 py-2 bg-navy-800 rounded-lg mb-3">
+                  <FaCoins className="text-gold-400" size={14} />
+                  <span className="text-gold-400 font-bold">{parseFloat(balance || 0).toFixed(2)} ETB</span>
+                </div>
+                <Link href="/dashboard" className="nav-link" onClick={() => setMenuOpen(false)}>
+                  <FaTachometerAlt size={14} /> Dashboard
+                </Link>
+                <Link href="/rooms" className="nav-link" onClick={() => setMenuOpen(false)}>
+                  <FaGamepad size={14} /> Game Rooms
+                </Link>
+                <Link href="/wallet" className="nav-link" onClick={() => setMenuOpen(false)}>
+                  <FaWallet size={14} /> Wallet
+                </Link>
+                {user.role === 'agent' && (
+                  <Link href="/agent" className="nav-link" onClick={() => setMenuOpen(false)}>
+                    <FaShieldAlt size={14} /> Agent Panel
+                  </Link>
+                )}
+              </>
+            )}
+            {isAdmin && (
               <Link href="/admin" className="nav-link" onClick={() => setMenuOpen(false)}>
                 <FaShieldAlt size={14} /> Admin Dashboard
-              </Link>
-            )}
-            {user.role === 'agent' && (
-              <Link href="/agent" className="nav-link" onClick={() => setMenuOpen(false)}>
-                <FaShieldAlt size={14} /> Agent Panel
               </Link>
             )}
           </div>
