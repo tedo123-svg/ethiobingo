@@ -1,25 +1,29 @@
-app = "ethiobingo-backend"
-primary_region = "jnb"  # Johannesburg — closest to Ethiopia
+# fly.toml app configuration file generated for ethiobingo-backend on 2026-12-01T21:09:34+03:00
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'ethiobingo-backend'
+primary_region = 'jnb'
 
 [build]
-
 [env]
-  NODE_ENV = "production"
-  PORT = "8080"
+  NODE_ENV = 'production'
+  PORT = '8080'
 
 [http_service]
   internal_port = 8080
   force_https = true
-  auto_stop_machines = false
+  auto_stop_machines = 'off'
   auto_start_machines = true
   min_machines_running = 1
 
   [http_service.concurrency]
-    type = "connections"
+    type = 'connections'
     hard_limit = 500
     soft_limit = 400
 
 [[vm]]
-  memory = "512mb"
-  cpu_kind = "shared"
+  memory = '512mb'
+  cpu_kind = 'shared'
   cpus = 1
