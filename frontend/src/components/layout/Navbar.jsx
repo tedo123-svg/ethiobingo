@@ -1,24 +1,28 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import {
-  FaCoins, FaBell, FaUser, FaBars, FaTimes,
+  FaCoins, FaBell, FaBars, FaTimes,
   FaSignOutAlt, FaWallet, FaTachometerAlt, FaGamepad,
-  FaShieldAlt
+  FaShieldAlt, FaGlobe
 } from 'react-icons/fa';
 import useAuthStore from '../../store/authStore';
+import { useLanguage } from '../../lib/LanguageContext';
 import api from '../../lib/api';
 
 export default function Navbar() {
   const router = useRouter();
   const pathname = usePathname();
   const { user, balance, logout, refreshBalance } = useAuthStore();
+  const { lang, changeLang, t, languages } = useLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [platformRevenue, setPlatformRevenue] = useState(null);
+  const langRef = useRef(null);
 
   useEffect(() => {
     if (user) {
@@ -29,6 +33,14 @@ export default function Navbar() {
       }
     }
   }, [user]);
+
+  useEffect(() => {
+    const handler = (e) => {
+      if (langRef.current && !langRef.current.contains(e.target)) setLangOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
 
   const fetchPlatformRevenue = async () => {
     try {
@@ -60,15 +72,17 @@ export default function Navbar() {
 
   const isActive = (path) => pathname === path || pathname.startsWith(path + '/');
 
+  if (!user) return null;
+
   const isAdmin = user.role === 'admin' || user.role === 'superadmin';
   const isAdminPage = pathname === '/admin' || pathname?.startsWith('/admin/');
-
-  if (!user) return null;
+  const currentLang = languages.find(l => l.code === lang) || languages[0];
 
   return (
     <nav className="sticky top-0 z-50 bg-navy-900/95 backdrop-blur-md border-b border-navy-700">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
+
           {/* Logo */}
           <Link href="/dashboard" className="flex items-center gap-2">
             <div className="w-8 h-8 bg-gold-gradient rounded-lg flex items-center justify-center">
@@ -82,36 +96,37 @@ export default function Navbar() {
             {!isAdminPage && (
               <>
                 <Link href="/dashboard" className={isActive('/dashboard') ? 'nav-link-active' : 'nav-link'}>
-                  <FaTachometerAlt size={14} /> Dashboard
+                  <FaTachometerAlt size={14} /> {t('nav.dashboard')}
                 </Link>
                 <Link href="/rooms" className={isActive('/rooms') ? 'nav-link-active' : 'nav-link'}>
-                  <FaGamepad size={14} /> Game Rooms
+                  <FaGamepad size={14} /> {t('nav.gameRooms')}
                 </Link>
                 <Link href="/wallet" className={isActive('/wallet') ? 'nav-link-active' : 'nav-link'}>
-                  <FaWallet size={14} /> Wallet
+                  <FaWallet size={14} /> {t('nav.wallet')}
                 </Link>
                 {user.role === 'agent' && (
                   <Link href="/agent" className={isActive('/agent') ? 'nav-link-active' : 'nav-link'}>
-                    <FaShieldAlt size={14} /> Agent Panel
+                    <FaShieldAlt size={14} /> {t('nav.agentPanel')}
                   </Link>
                 )}
               </>
             )}
             {isAdmin && (
               <Link href="/admin" className={isActive('/admin') ? 'nav-link-active' : 'nav-link'}>
-                <FaShieldAlt size={14} /> Admin
+                <FaShieldAlt size={14} /> {t('nav.admin')}
               </Link>
             )}
           </div>
 
           {/* Right side */}
-          <div className="flex items-center gap-3">
-            {/* Balance / Platform Revenue */}
+          <div className="flex items-center gap-2">
+
+            {/* Balance / Revenue */}
             {isAdmin ? (
               <div className="hidden sm:flex items-center gap-2 bg-navy-800 border border-gold-500/30 rounded-xl px-3 py-2">
                 <FaCoins className="text-gold-400" size={14} />
                 <div className="flex flex-col leading-none">
-                  <span className="text-xs text-gray-500">Revenue</span>
+                  <span className="text-xs text-gray-500">{t('nav.revenue')}</span>
                   <span className="text-gold-400 font-bold text-sm">
                     {platformRevenue !== null ? platformRevenue.toFixed(2) : '...'} ETB
                   </span>
@@ -123,6 +138,34 @@ export default function Navbar() {
                 <span className="text-gold-400 font-bold text-sm">{parseFloat(balance || 0).toFixed(2)} ETB</span>
               </div>
             )}
+
+            {/* Language switcher */}
+            <div className="relative" ref={langRef}>
+              <button
+                onClick={() => setLangOpen(!langOpen)}
+                className="flex items-center gap-1.5 p-2 rounded-lg hover:bg-navy-700 transition-colors text-gray-400 hover:text-white"
+                title="Change language"
+              >
+                <span className="text-base">{currentLang.flag}</span>
+                <span className="text-xs font-bold hidden sm:block">{currentLang.label}</span>
+              </button>
+              {langOpen && (
+                <div className="absolute right-0 mt-2 w-44 bg-navy-800 border border-navy-600 rounded-2xl shadow-xl z-50 overflow-hidden">
+                  {languages.map(l => (
+                    <button
+                      key={l.code}
+                      onClick={() => { changeLang(l.code); setLangOpen(false); }}
+                      className={`w-full flex items-center gap-3 px-4 py-3 text-sm hover:bg-navy-700 transition-colors
+                        ${lang === l.code ? 'text-gold-400 font-bold' : 'text-gray-300'}`}
+                    >
+                      <span className="text-lg">{l.flag}</span>
+                      <span>{l.name}</span>
+                      {lang === l.code && <span className="ml-auto text-gold-400">✓</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* Notifications */}
             <div className="relative">
@@ -137,7 +180,6 @@ export default function Navbar() {
                   </span>
                 )}
               </button>
-
               {notifOpen && (
                 <div className="absolute right-0 mt-2 w-80 bg-navy-800 border border-navy-600 rounded-2xl shadow-xl z-50 overflow-hidden">
                   <div className="p-4 border-b border-navy-700">
@@ -174,7 +216,7 @@ export default function Navbar() {
             <button
               onClick={logout}
               className="p-2 rounded-lg text-gray-400 hover:text-red-400 hover:bg-red-900/20 transition-colors"
-              title="Logout"
+              title={t('nav.logout')}
             >
               <FaSignOutAlt size={18} />
             </button>
@@ -199,26 +241,43 @@ export default function Navbar() {
                   <span className="text-gold-400 font-bold">{parseFloat(balance || 0).toFixed(2)} ETB</span>
                 </div>
                 <Link href="/dashboard" className="nav-link" onClick={() => setMenuOpen(false)}>
-                  <FaTachometerAlt size={14} /> Dashboard
+                  <FaTachometerAlt size={14} /> {t('nav.dashboard')}
                 </Link>
                 <Link href="/rooms" className="nav-link" onClick={() => setMenuOpen(false)}>
-                  <FaGamepad size={14} /> Game Rooms
+                  <FaGamepad size={14} /> {t('nav.gameRooms')}
                 </Link>
                 <Link href="/wallet" className="nav-link" onClick={() => setMenuOpen(false)}>
-                  <FaWallet size={14} /> Wallet
+                  <FaWallet size={14} /> {t('nav.wallet')}
                 </Link>
                 {user.role === 'agent' && (
                   <Link href="/agent" className="nav-link" onClick={() => setMenuOpen(false)}>
-                    <FaShieldAlt size={14} /> Agent Panel
+                    <FaShieldAlt size={14} /> {t('nav.agentPanel')}
                   </Link>
                 )}
               </>
             )}
             {isAdmin && (
               <Link href="/admin" className="nav-link" onClick={() => setMenuOpen(false)}>
-                <FaShieldAlt size={14} /> Admin Dashboard
+                <FaShieldAlt size={14} /> {t('nav.admin')}
               </Link>
             )}
+            {/* Mobile language switcher */}
+            <div className="pt-2 border-t border-navy-700 mt-2">
+              <p className="text-xs text-gray-500 px-3 mb-2">Language</p>
+              <div className="flex gap-2 px-3">
+                {languages.map(l => (
+                  <button
+                    key={l.code}
+                    onClick={() => { changeLang(l.code); setMenuOpen(false); }}
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm transition-colors
+                      ${lang === l.code ? 'bg-gold-500/20 text-gold-400 font-bold' : 'bg-navy-800 text-gray-400'}`}
+                  >
+                    <span>{l.flag}</span>
+                    <span>{l.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </div>

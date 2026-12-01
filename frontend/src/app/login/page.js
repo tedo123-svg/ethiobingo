@@ -6,10 +6,12 @@ import { FaPhone, FaLock, FaEye, FaEyeSlash } from 'react-icons/fa';
 import toast from 'react-hot-toast';
 import useAuthStore from '../../store/authStore';
 import { PageLoader } from '../../components/ui/LoadingSpinner';
+import { useLanguage } from '../../lib/LanguageContext';
 
 export default function LoginPage() {
   const router = useRouter();
   const { login, user, isLoading, initialize, isInitialized } = useAuthStore();
+  const { t, lang, changeLang, languages } = useLanguage();
   const [form, setForm] = useState({ phone_number: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
 
@@ -21,13 +23,12 @@ export default function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.phone_number || !form.password) {
-      toast.error('Please fill in all fields');
+      toast.error(t('auth.phonePlaceholder'));
       return;
     }
-
     const result = await login(form.phone_number, form.password);
     if (result.success) {
-      toast.success('Welcome back!');
+      toast.success(t('auth.welcomeBack'));
       router.push('/dashboard');
     } else {
       toast.error(result.message);
@@ -37,7 +38,17 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center p-4 stars-bg">
       <div className="w-full max-w-md">
-        {/* Logo */}
+        {/* Language switcher */}
+        <div className="flex justify-center gap-2 mb-4">
+          {languages.map(l => (
+            <button key={l.code} onClick={() => changeLang(l.code)}
+              className={`px-3 py-1 rounded-lg text-sm transition-colors
+                ${lang === l.code ? 'bg-gold-500/20 text-gold-400 font-bold' : 'bg-navy-800 text-gray-400 hover:text-white'}`}>
+              {l.flag} {l.label}
+            </button>
+          ))}
+        </div>
+
         <div className="text-center mb-8">
           <Link href="/" className="inline-flex items-center gap-3 mb-4">
             <div className="w-12 h-12 bg-gold-gradient rounded-2xl flex items-center justify-center">
@@ -45,45 +56,33 @@ export default function LoginPage() {
             </div>
             <span className="text-gold-gradient font-black text-3xl">ETHIO BINGO</span>
           </Link>
-          <h1 className="text-2xl font-bold text-white">Welcome Back</h1>
-          <p className="text-gray-400 text-sm mt-1">Sign in to your account</p>
+          <h1 className="text-2xl font-bold text-white">{t('auth.welcomeBack')}</h1>
+          <p className="text-gray-400 text-sm mt-1">{t('auth.signInAccount')}</p>
         </div>
 
-        {/* Form */}
         <div className="card">
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label className="label">Phone Number</label>
+              <label className="label">{t('auth.phoneNumber')}</label>
               <div className="relative">
                 <FaPhone className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" size={14} />
-                <input
-                  type="tel"
-                  placeholder="+251 9XX XXX XXXX"
+                <input type="tel" placeholder={t('auth.phonePlaceholder')}
                   value={form.phone_number}
                   onChange={(e) => setForm({ ...form, phone_number: e.target.value })}
-                  className="input-field pl-9"
-                  required
-                />
+                  className="input-field pl-9" required />
               </div>
             </div>
 
             <div>
-              <label className="label">Password</label>
+              <label className="label">{t('auth.password')}</label>
               <div className="relative">
                 <FaLock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" size={14} />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="Your password"
+                <input type={showPassword ? 'text' : 'password'} placeholder={t('auth.passwordPlaceholder')}
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  className="input-field pl-9 pr-10"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white"
-                >
+                  className="input-field pl-9 pr-10" required />
+                <button type="button" onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white">
                   {showPassword ? <FaEyeSlash size={16} /> : <FaEye size={16} />}
                 </button>
               </div>
@@ -91,30 +90,26 @@ export default function LoginPage() {
 
             <div className="text-right">
               <Link href="/forgot-password" className="text-xs text-gold-400 hover:text-gold-300">
-                Forgot password?
+                {t('auth.forgotPassword')}
               </Link>
             </div>
 
             <button type="submit" disabled={isLoading} className="btn-primary w-full">
-              {isLoading ? 'Signing in...' : 'Sign In'}
+              {isLoading ? t('auth.signingIn') : t('auth.signIn')}
             </button>
           </form>
 
           <div className="mt-6 text-center">
             <p className="text-gray-400 text-sm">
-              Don't have an account?{' '}
+              {t('auth.noAccount')}{' '}
               <Link href="/register" className="text-gold-400 hover:text-gold-300 font-medium">
-                Register here
+                {t('auth.registerHere')}
               </Link>
             </p>
           </div>
-
-
         </div>
 
-        <p className="text-center text-xs text-gray-600 mt-6">
-          ⚠️ Demo Mode · 18+ · Play Responsibly
-        </p>
+        <p className="text-center text-xs text-gray-600 mt-6">{t('demoMode')}</p>
       </div>
     </div>
   );

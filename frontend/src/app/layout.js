@@ -1,5 +1,6 @@
 import './globals.css';
 import { Toaster } from 'react-hot-toast';
+import { LanguageProvider } from '../lib/LanguageContext';
 
 export const metadata = {
   title: 'ETHIO BINGO – Premier Multiplayer Bingo Platform',
@@ -21,25 +22,23 @@ export default function RootLayout({ children }) {
         <meta name="theme-color" content="#020818" />
       </head>
       <body>
-        {children}
-        <Toaster
-          position="top-right"
-          toastOptions={{
-            duration: 4000,
-            style: {
-              background: '#0a1942',
-              color: '#fff',
-              border: '1px solid rgba(251,191,36,0.3)',
-              borderRadius: '12px',
-            },
-            success: {
-              iconTheme: { primary: '#10b981', secondary: '#fff' },
-            },
-            error: {
-              iconTheme: { primary: '#ef4444', secondary: '#fff' },
-            },
-          }}
-        />
+        <LanguageProvider>
+          {children}
+          <Toaster
+            position="top-right"
+            toastOptions={{
+              duration: 4000,
+              style: {
+                background: '#0a1942',
+                color: '#fff',
+                border: '1px solid rgba(251,191,36,0.3)',
+                borderRadius: '12px',
+              },
+              success: { iconTheme: { primary: '#10b981', secondary: '#fff' } },
+              error: { iconTheme: { primary: '#ef4444', secondary: '#fff' } },
+            }}
+          />
+        </LanguageProvider>
       </body>
     </html>
   );
