@@ -18,13 +18,26 @@ export default function Navbar() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [platformRevenue, setPlatformRevenue] = useState(null);
 
   useEffect(() => {
     if (user) {
       refreshBalance();
       fetchNotifications();
+      if (user.role === 'admin' || user.role === 'superadmin') {
+        fetchPlatformRevenue();
+      }
     }
   }, [user]);
+
+  const fetchPlatformRevenue = async () => {
+    try {
+      const res = await api.get('/admin/dashboard');
+      if (res.data.success) {
+        setPlatformRevenue(parseFloat(res.data.data.stats?.total_platform_revenue || 0));
+      }
+    } catch {}
+  };
 
   const fetchNotifications = async () => {
     try {
@@ -93,11 +106,23 @@ export default function Navbar() {
 
           {/* Right side */}
           <div className="flex items-center gap-3">
-            {/* Balance */}
-            <div className="hidden sm:flex items-center gap-2 bg-navy-800 border border-gold-500/30 rounded-xl px-3 py-2">
-              <FaCoins className="text-gold-400" size={14} />
-              <span className="text-gold-400 font-bold text-sm">{parseFloat(balance || 0).toFixed(2)} ETB</span>
-            </div>
+            {/* Balance / Platform Revenue */}
+            {isAdmin ? (
+              <div className="hidden sm:flex items-center gap-2 bg-navy-800 border border-gold-500/30 rounded-xl px-3 py-2">
+                <FaCoins className="text-gold-400" size={14} />
+                <div className="flex flex-col leading-none">
+                  <span className="text-xs text-gray-500">Revenue</span>
+                  <span className="text-gold-400 font-bold text-sm">
+                    {platformRevenue !== null ? platformRevenue.toFixed(2) : '...'} ETB
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="hidden sm:flex items-center gap-2 bg-navy-800 border border-gold-500/30 rounded-xl px-3 py-2">
+                <FaCoins className="text-gold-400" size={14} />
+                <span className="text-gold-400 font-bold text-sm">{parseFloat(balance || 0).toFixed(2)} ETB</span>
+              </div>
+            )}
 
             {/* Notifications */}
             <div className="relative">
