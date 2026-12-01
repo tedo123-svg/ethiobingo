@@ -132,7 +132,15 @@ export default function RoomsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
             {rooms.map((room, i) => (
               <motion.div key={room.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.1 }}>
-                <RoomCard room={room} onJoin={handleJoin} isJoining={false} disabled={isAdmin} />
+                <RoomCard room={room} onJoin={handleJoin} isJoining={false} disabled={isAdmin}
+                  onWatch={(room) => {
+                    if (room.active_session_id) {
+                      router.push(`/game/watch?sessionId=${room.active_session_id}`);
+                    } else {
+                      toast('No active game in this room right now.');
+                    }
+                  }}
+                />
               </motion.div>
             ))}
           </div>

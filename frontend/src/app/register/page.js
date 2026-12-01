@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { FaUser, FaPhone, FaEnvelope, FaLock, FaEye, FaEyeSlash } from 'react-icons/fa';
+import { FaUser, FaPhone, FaLock, FaEye, FaEyeSlash } from 'react-icons/fa';
 import toast from 'react-hot-toast';
 import useAuthStore from '../../store/authStore';
 import { PageLoader } from '../../components/ui/LoadingSpinner';
@@ -13,7 +13,7 @@ export default function RegisterPage() {
   const { register, user, isLoading, initialize, isInitialized } = useAuthStore();
   const { t, lang, changeLang, languages } = useLanguage();
   const [showPassword, setShowPassword] = useState(false);
-  const [form, setForm] = useState({ full_name: '', phone_number: '', email: '', password: '' });
+  const [form, setForm] = useState({ full_name: '', phone_number: '', password: '' });
 
   useEffect(() => { initialize(); }, []);
   useEffect(() => { if (isInitialized && user) router.push('/dashboard'); }, [isInitialized, user]);
@@ -22,7 +22,7 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.full_name || !form.phone_number || !form.email || !form.password) {
+    if (!form.full_name || !form.phone_number || !form.password) {
       toast.error('Please fill in all fields'); return;
     }
     if (form.password.length < 8) {
@@ -84,17 +84,6 @@ export default function RegisterPage() {
                   value={form.phone_number} onChange={update('phone_number')}
                   className="input-field pl-9" required />
               </div>
-            </div>
-
-            <div>
-              <label className="label">{t('auth.email')}</label>
-              <div className="relative">
-                <FaEnvelope className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" size={14} />
-                <input type="email" placeholder={t('auth.emailPlaceholder')}
-                  value={form.email} onChange={update('email')}
-                  className="input-field pl-9" required />
-              </div>
-              <p className="text-xs text-gray-500 mt-1">{t('auth.emailHint')}</p>
             </div>
 
             <div>

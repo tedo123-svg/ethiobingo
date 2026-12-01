@@ -10,13 +10,14 @@ const tierConfig = {
   diamond: { badge: 'badge-diamond',border: 'border-cyan-500/60',   glow: 'shadow-[0_0_20px_rgba(6,182,212,0.3)]' },
 };
 
-export default function RoomCard({ room, onJoin, isJoining, disabled }) {
+export default function RoomCard({ room, onJoin, isJoining, disabled, onWatch }) {
   const config = tierConfig[room.tier] || tierConfig.bronze;
   const prizePool = room.total_prize_pool || 0;
   const currentPlayers = room.current_players || 0;
   const fillPct = room.max_players > 0 ? (currentPlayers / room.max_players) * 100 : 0;
   const commission = room.platform_commission_percent || 15;
   const winnerPct = 100 - commission;
+  const isLive = room.session_status === 'active';
 
   return (
     <motion.div
@@ -100,14 +101,25 @@ export default function RoomCard({ room, onJoin, isJoining, disabled }) {
         Platform commission: {commission}% · Winner receives {winnerPct}% of pool
       </p>
 
-      {/* Join button */}
-      <button
-        onClick={() => onJoin(room)}
-        disabled={isJoining || disabled}
-        className={`btn-primary w-full ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
-      >
-        {disabled ? '🚫 Admins Cannot Play' : isJoining ? 'Loading…' : `Select Card & Join – ${room.entry_fee} ETB`}
-      </button>
+      {/* Buttons */}
+      <div className="flex gap-2">
+        <button
+          onClick={() => onJoin(room)}
+          disabled={isJoining || disabled}
+          className={`btn-primary flex-1 ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
+        >
+          {disabled ? '🚫 Admins Cannot Play' : isJoining ? 'Loading…' : `Join – ${room.entry_fee} ETB`}
+        </button>
+        {isLive && onWatch && (
+          <button
+            onClick={() => onWatch(room)}
+            className="btn-secondary px-3 text-sm whitespace-nowrap"
+            title="Watch live game"
+          >
+            👁 Watch
+          </button>
+        )}
+      </div>
     </motion.div>
   );
 }

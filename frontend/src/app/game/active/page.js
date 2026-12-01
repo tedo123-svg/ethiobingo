@@ -12,7 +12,7 @@ import useGameStore from '../../../store/gameStore';
 import { useSocket } from '../../../hooks/useSocket';
 import Navbar from '../../../components/layout/Navbar';
 import BingoCard from '../../../components/game/BingoCard';
-import NumberDisplay from '../../../components/game/NumberDisplay';
+import NumberDisplay, { NumberDisplayCompact } from '../../../components/game/NumberDisplay';
 import { PageLoader } from '../../../components/ui/LoadingSpinner';
 import api from '../../../lib/api';
 import { useLanguage } from '../../../lib/LanguageContext';
@@ -265,9 +265,15 @@ export default function ActiveGamePage() {
           </motion.div>
         )}
 
+        {/* Mobile: compact number strip above cards */}
+        <div className="lg:hidden mb-3">
+          <NumberDisplayCompact />
+        </div>
+
         {/* Main area */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          {/* Left column — full number display + controls (desktop only) */}
+          <div className="hidden lg:block space-y-4">
             <NumberDisplay />
 
             {gameStatus === 'active' && (
@@ -339,8 +345,29 @@ export default function ActiveGamePage() {
             </div>
           </div>
 
-          {/* Right: Bingo card(s) */}
+          {/* Right: Bingo card(s) — full width on mobile, 2/3 on desktop */}
           <div className="lg:col-span-2">
+            {/* Mobile controls: mode + bingo button shown above cards on mobile */}
+            {gameStatus === 'active' && (
+              <div className="lg:hidden mb-3 flex gap-2">
+                <button onClick={() => { useGameStore.setState({ autoMark: true }); if (socket && currentSession) socket.emit('toggle_auto_mark', { session_id: currentSession, enabled: true }); }}
+                  className={`flex-1 flex items-center justify-center gap-1 py-2 rounded-xl text-sm font-bold transition-all
+                    ${autoMark ? 'bg-gold-gradient text-navy-950' : 'bg-navy-800 text-gray-400'}`}>
+                  <FaRobot size={14} /> {t('game.auto')}
+                </button>
+                <button onClick={() => { useGameStore.setState({ autoMark: false }); if (socket && currentSession) socket.emit('toggle_auto_mark', { session_id: currentSession, enabled: false }); }}
+                  className={`flex-1 flex items-center justify-center gap-1 py-2 rounded-xl text-sm font-bold transition-all
+                    ${!autoMark ? 'bg-gold-gradient text-navy-950' : 'bg-navy-800 text-gray-400'}`}>
+                  <FaHandPointer size={14} /> {t('game.manual')}
+                </button>
+                {!autoMark && (
+                  <motion.button whileTap={{ scale: 0.93 }} onClick={handleClaimBingo} disabled={claiming}
+                    className="flex-1 py-2 rounded-xl font-black text-sm text-navy-950 bg-gold-gradient disabled:opacity-50">
+                    {claiming ? '✅' : '🎉 BINGO!'}
+                  </motion.button>
+                )}
+              </div>
+            )}
             {(myCards.length > 0 ? myCards : myCard ? [{ card: myCard, card_number: cardNumber }] : []).length > 0 ? (
               <div className="space-y-4">
                 {(myCards.length > 0 ? myCards : [{ card: myCard, card_number: cardNumber }]).map((item, idx) => (

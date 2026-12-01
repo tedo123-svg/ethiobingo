@@ -78,6 +78,22 @@ function initializeSocket(io) {
       }
     });
 
+    // Spectate a session (view without playing)
+    socket.on('spectate_session', async (data = {}) => {
+      const { session_id } = data;
+      if (!session_id) return;
+      try {
+        const res = await query(
+          `SELECT s.status, s.total_players, s.winner_prize, s.called_numbers, s.current_number
+           FROM game_sessions s WHERE s.id = $1`,
+          [session_id]
+        );
+        if (res.rows.length === 0) return;
+        socket.join(`session:${session_id}`);
+        socket.emit('session_state', res.rows[0]);
+      } catch {}
+    });
+
     // Leave room (spectate or early exit — no refund)
     socket.on('leave_room', (data) => {
       const { session_id } = data;
