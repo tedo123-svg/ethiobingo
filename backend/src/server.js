@@ -22,6 +22,9 @@ const initializeSocket = require('./game/socketHandler');
 const app = express();
 const server = http.createServer(app);
 
+// Trust Fly.io / reverse proxy headers
+app.set('trust proxy', 1);
+
 const isDev = process.env.NODE_ENV !== 'production';
 const configuredOrigins = (process.env.FRONTEND_URL || 'http://localhost:3000')
   .split(',')
