@@ -56,6 +56,11 @@ function getOrCreateSocket(token) {
     }
   });
 
+  socket.on('card_added', (data) => {
+    useGameStore.getState().cardAdded(data);
+    useAuthStore.getState().refreshBalance();
+  });
+
   socket.on('already_joined', () => {
     toast('You are already in this game.');
   });

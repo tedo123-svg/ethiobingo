@@ -90,36 +90,137 @@ class GameManager {
       }
       const room = roomRes.rows[0];
 
-      // If player is already in an active/waiting/starting session for this room, rejoin them cleanly
-      const existingPart = await query(
+      // If player already has cards in an active/waiting/starting session for this room, add another card or rejoin
+      const existingParts = await query(
         `SELECT s.id as session_id, s.status, s.total_players, s.total_prize_pool, s.winner_prize,
-                s.called_numbers, gp.card_number, gp.auto_mark, bc.card_numbers as card
+                s.called_numbers, gp.card_number, gp.auto_mark, bc.card_numbers as card, bc.id as card_id
          FROM game_participants gp
          JOIN game_sessions s ON s.id = gp.session_id
          JOIN bingo_cards bc ON bc.id = gp.card_id
          WHERE s.room_id = $1 AND s.status IN ('waiting','starting','active') AND gp.user_id = $2
-         ORDER BY gp.joined_at DESC LIMIT 1`,
+         ORDER BY gp.joined_at ASC`,
         [roomId, userId]
       );
 
-      if (existingPart.rows.length > 0) {
-        const p = existingPart.rows[0];
-        socket.join(`session:${p.session_id}`);
-        const activeMem = this.activeSessions.get(p.session_id);
+      // If rejoining (no new cardNumber provided), send all existing cards
+      if (existingParts.rows.length > 0 && !cardNumber) {
+        const firstRow = existingParts.rows[0];
+        socket.join(`session:${firstRow.session_id}`);
+        const activeMem = this.activeSessions.get(firstRow.session_id);
+        const allCards = existingParts.rows.map(p => ({ card: p.card, card_number: p.card_number, card_id: p.card_id }));
         socket.emit('joined_game', {
-          session_id: p.session_id,
+          session_id: firstRow.session_id,
           room_name: room.name,
           entry_fee: room.entry_fee,
-          card: p.card,
-          card_number: p.card_number,
-          called_numbers: activeMem?.session?.called_numbers || p.called_numbers || [],
-          total_players: p.total_players,
-          prize_pool: p.total_prize_pool,
-          winner_prize: p.winner_prize,
-          status: p.status,
+          card: firstRow.card,
+          card_number: firstRow.card_number,
+          cards: allCards,
+          called_numbers: activeMem?.session?.called_numbers || firstRow.called_numbers || [],
+          total_players: firstRow.total_players,
+          prize_pool: firstRow.total_prize_pool,
+          winner_prize: firstRow.winner_prize,
+          status: firstRow.status,
           countdown_seconds: activeMem?.remaining || 0,
-          auto_mark: p.auto_mark,
+          auto_mark: firstRow.auto_mark,
           rejoined: true,
+        });
+        return;
+      }
+
+      // If player already has cards in this session, check they haven't exceeded max 3 cards
+      if (existingParts.rows.length > 0) {
+        const existingSessionId = existingParts.rows[0].session_id;
+        if (existingParts.rows.length >= 3) {
+          return socket.emit('error', { message: 'You can select a maximum of 3 cards per game.' });
+        }
+        // Check the requested card isn't already taken
+        const cardNum = parseInt(cardNumber, 10);
+        if (!Number.isInteger(cardNum) || cardNum < 1 || cardNum > 80) {
+          return socket.emit('error', { message: 'Please select a card number between 1 and 80.' });
+        }
+        const cardTakenCheck = await query(
+          'SELECT id FROM game_participants WHERE session_id = $1 AND card_number = $2',
+          [existingSessionId, cardNum]
+        );
+        if (cardTakenCheck.rows.length > 0) {
+          return socket.emit('error', { message: `Card #${cardNum} is already taken. Please choose a different card.` });
+        }
+
+        const isDemo = process.env.DEMO_MODE === 'true';
+        const newCard = generateBingoCard();
+        const newParticipantId = uuidv4();
+        const newCardId = uuidv4();
+
+        const addOutcome = await withTransaction(async (client) => {
+          const sessionRow = await client.query(
+            "SELECT * FROM game_sessions WHERE id = $1 FOR UPDATE", [existingSessionId]
+          );
+          if (sessionRow.rows.length === 0) return { error: 'Session not found' };
+          const sess = sessionRow.rows[0];
+
+          const tx = await debitWallet(client, {
+            userId, amount: parseFloat(room.entry_fee), type: 'game_entry',
+            referenceId: sess.id, referenceType: 'game_session',
+            description: `Extra card for ${room.name} (card #${cardNum})`, isDemo,
+          });
+
+          await client.query(
+            `INSERT INTO game_participants (id, session_id, user_id, card_id, entry_fee_paid, wallet_transaction_id, auto_mark, is_demo, card_number)
+             VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8)`,
+            [newParticipantId, sess.id, userId, newCardId, room.entry_fee, tx.transactionId, isDemo, cardNum]
+          );
+          await client.query(
+            `INSERT INTO bingo_cards (id, session_id, user_id, participant_id, card_numbers)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [newCardId, sess.id, userId, newParticipantId, JSON.stringify(newCard)]
+          );
+
+          const commissionPct = parseFloat(room.platform_commission_percent ?? 15);
+          const newPrizePool = +(parseFloat(sess.total_prize_pool) + parseFloat(room.entry_fee)).toFixed(2);
+          const commission = +(newPrizePool * commissionPct / 100).toFixed(2);
+          const winnerPrize = +(newPrizePool - commission).toFixed(2);
+
+          const updated = await client.query(
+            `UPDATE game_sessions SET total_players = total_players + 1, total_prize_pool = $1,
+              platform_commission = $2, winner_prize = $3, updated_at = NOW()
+             WHERE id = $4 RETURNING *`,
+            [newPrizePool, commission, winnerPrize, sess.id]
+          );
+          return { ok: true, session: updated.rows[0], newCard, cardNum: cardNum, newCardId };
+        });
+
+        if (addOutcome.error) return socket.emit('error', { message: addOutcome.error });
+
+        // Fetch all cards for this user now
+        const allPartsNow = await query(
+          `SELECT gp.card_number, bc.card_numbers as card, bc.id as card_id
+           FROM game_participants gp JOIN bingo_cards bc ON bc.id = gp.card_id
+           WHERE gp.session_id = $1 AND gp.user_id = $2 ORDER BY gp.joined_at ASC`,
+          [existingSessionId, userId]
+        );
+        const activeMem = this.activeSessions.get(existingSessionId);
+        if (activeMem) {
+          activeMem.session.total_players = addOutcome.session.total_players;
+          activeMem.session.total_prize_pool = addOutcome.session.total_prize_pool;
+          activeMem.session.winner_prize = addOutcome.session.winner_prize;
+        }
+
+        socket.join(`session:${existingSessionId}`);
+        socket.emit('card_added', {
+          session_id: existingSessionId,
+          new_card: addOutcome.newCard,
+          new_card_number: addOutcome.cardNum,
+          new_card_id: addOutcome.newCardId,
+          cards: allPartsNow.rows.map(p => ({ card: p.card, card_number: p.card_number, card_id: p.card_id })),
+          total_players: addOutcome.session.total_players,
+          prize_pool: addOutcome.session.total_prize_pool,
+          winner_prize: addOutcome.session.winner_prize,
+        });
+
+        this.io.to(`session:${existingSessionId}`).emit('room_update', {
+          total_players: addOutcome.session.total_players,
+          prize_pool: addOutcome.session.total_prize_pool,
+          winner_prize: addOutcome.session.winner_prize,
         });
         return;
       }
@@ -237,6 +338,7 @@ class GameManager {
         entry_fee: room.entry_fee,
         card,
         card_number: cardNum,
+        cards: [{ card, card_number: cardNum, card_id: cardId }],
         called_numbers: activeMem?.session?.called_numbers || session.called_numbers || [],
         total_players: session.total_players,
         prize_pool: session.total_prize_pool,
@@ -445,7 +547,7 @@ class GameManager {
         return socket.emit('bingo_rejected', { message: 'Game is not active' });
       }
 
-      // Fetch player's card
+      // Fetch ALL of the player's cards
       const cardRes = await query(
         'SELECT bc.card_numbers, bc.id as card_id FROM bingo_cards bc WHERE bc.session_id = $1 AND bc.user_id = $2',
         [sessionId, userId]
@@ -454,25 +556,28 @@ class GameManager {
         return socket.emit('bingo_rejected', { message: 'Card not found' });
       }
 
-      const card = cardRes.rows[0].card_numbers;
-      const cardId = cardRes.rows[0].card_id;
       const calledNumbers = session.called_numbers || [];
-
-      // Server-side validation
       const roomRes = await query('SELECT winning_patterns, platform_commission_percent FROM bingo_rooms WHERE id = $1', [session.room_id]);
       const patterns = roomRes.rows[0]?.winning_patterns || ['horizontal', 'vertical', 'diagonal', 'full_house'];
       const commissionPercent = parseFloat(roomRes.rows[0]?.platform_commission_percent ?? 15);
-      const { isWinner, pattern } = validateWin(card, calledNumbers, patterns);
 
-      if (!isWinner) {
-        return socket.emit('bingo_rejected', { message: 'No winning pattern detected on your card.' });
+      // Check each card for a win
+      let winningCard = null;
+      let winningPattern = null;
+      for (const row of cardRes.rows) {
+        const { isWinner, pattern } = validateWin(row.card_numbers, calledNumbers, patterns);
+        if (isWinner) { winningCard = row; winningPattern = pattern; break; }
+      }
+
+      if (!winningCard) {
+        return socket.emit('bingo_rejected', { message: 'No winning pattern detected on your cards.' });
       }
 
       const declared = await this.declareWinner({
         sessionId,
         userId,
-        cardId,
-        pattern,
+        cardId: winningCard.card_id,
+        pattern: winningPattern,
         calledCount: calledNumbers.length,
         commissionPercent,
       });

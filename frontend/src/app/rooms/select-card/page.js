@@ -11,17 +11,20 @@ import { PageLoader } from '../../../components/ui/LoadingSpinner';
 import api from '../../../lib/api';
 import { useLanguage } from '../../../lib/LanguageContext';
 
+const MAX_CARDS = 3;
+
 const tierBorder = { bronze: 'border-amber-600', silver: 'border-gray-400', gold: 'border-yellow-400', diamond: 'border-cyan-400' };
 const tierGlow   = { bronze: 'shadow-[0_0_20px_rgba(180,83,9,0.4)]', silver: 'shadow-[0_0_20px_rgba(156,163,175,0.4)]', gold: 'shadow-gold', diamond: 'shadow-[0_0_20px_rgba(6,182,212,0.4)]' };
 
 function CardGrid({ roomId, roomName, roomTier, entryFee }) {
   const router = useRouter();
-  const { balance } = useAuthStore();
-  const { socket } = useGameStore();
+  const { balance, refreshBalance } = useAuthStore();
+  const { socket, cardAdded } = useGameStore();
   const { t } = useLanguage();
   const [takenCards, setTakenCards] = useState(new Set());
-  const [selected, setSelected] = useState(null);
+  const [selectedCards, setSelectedCards] = useState([]); // array of card numbers
   const [joining, setJoining] = useState(false);
+  const [pendingCard, setPendingCard] = useState(null); // card being added
 
   useSocket();
 
@@ -35,30 +38,87 @@ function CardGrid({ roomId, roomName, roomTier, entryFee }) {
     if (roomId) fetchTaken();
   }, [roomId]);
 
+  // Listen for card_added event (extra card confirmed)
+  useEffect(() => {
+    if (!socket) return;
+    const onCardAdded = (data) => {
+      cardAdded(data);
+      refreshBalance();
+      setPendingCard(null);
+      toast.success(`Card #${data.new_card_number} added!`);
+    };
+    socket.on('card_added', onCardAdded);
+    return () => socket.off('card_added', onCardAdded);
+  }, [socket]);
+
+  const totalCost = selectedCards.length * parseFloat(entryFee);
+  const canAfford = parseFloat(balance) >= totalCost;
+
+  const toggleCard = (num) => {
+    if (takenCards.has(num)) { toast.error(`Card #${num} is already taken`); return; }
+    setSelectedCards(prev => {
+      if (prev.includes(num)) return prev.filter(n => n !== num);
+      if (prev.length >= MAX_CARDS) { toast.error(`Maximum ${MAX_CARDS} cards per game`); return prev; }
+      return [...prev, num];
+    });
+  };
+
   const handleConfirm = () => {
-    if (!selected) { toast.error('Please select a card first'); return; }
+    if (selectedCards.length === 0) { toast.error('Please select at least one card'); return; }
     if (!socket) { toast.error('Connecting to server…'); return; }
-    if (parseFloat(balance) < parseFloat(entryFee)) { toast.error(`Insufficient balance. Need ${entryFee} ETB.`); return; }
+    if (!canAfford) { toast.error(`Insufficient balance. Need ${totalCost.toFixed(2)} ETB.`); return; }
 
     setJoining(true);
-    let timeoutId;
-    const cleanup = () => { clearTimeout(timeoutId); socket.off('joined_game', onJoined); socket.off('error', onError); };
-    const onJoined = () => { cleanup(); setJoining(false); router.push('/game/active'); };
-    const onError = (data) => {
-      cleanup(); setJoining(false);
-      if (data?.message?.includes('already taken')) { setTakenCards(prev => new Set([...prev, selected])); setSelected(null); }
+    const [firstCard, ...extraCards] = selectedCards;
+
+    let resolved = false;
+    const cleanup = () => {
+      clearTimeout(timeoutId);
+      socket.off('joined_game', onJoined);
+      socket.off('error', onError);
     };
+
+    const onJoined = async () => {
+      // Now join with extra cards one by one
+      for (const cardNum of extraCards) {
+        await new Promise((resolve, reject) => {
+          setPendingCard(cardNum);
+          const onAdded = () => { socket.off('card_added', onAdded); socket.off('error', onExtraErr); resolve(); };
+          const onExtraErr = (d) => { socket.off('card_added', onAdded); socket.off('error', onExtraErr); reject(new Error(d?.message)); };
+          socket.once('card_added', onAdded);
+          socket.once('error', onExtraErr);
+          socket.emit('join_room', { room_id: roomId, card_number: cardNum });
+        }).catch(err => { toast.error(err.message || 'Failed to add extra card'); });
+      }
+      cleanup();
+      resolved = true;
+      setJoining(false);
+      router.push('/game/active');
+    };
+
+    const onError = (data) => {
+      if (resolved) return;
+      cleanup();
+      setJoining(false);
+      if (data?.message?.includes('already taken')) {
+        setTakenCards(prev => new Set([...prev, firstCard]));
+        setSelectedCards(prev => prev.filter(n => n !== firstCard));
+      }
+      toast.error(data?.message || 'Failed to join');
+    };
+
     socket.once('joined_game', onJoined);
     socket.once('error', onError);
-    timeoutId = setTimeout(() => { cleanup(); setJoining(false); toast.error('Request timed out. Please try again.'); }, 8000);
-    socket.emit('join_room', { room_id: roomId, card_number: selected });
+    var timeoutId = setTimeout(() => { if (!resolved) { cleanup(); setJoining(false); toast.error('Request timed out. Please try again.'); }}, 10000);
+
+    socket.emit('join_room', { room_id: roomId, card_number: firstCard });
   };
 
   return (
     <div className="min-h-screen">
       <Navbar />
       <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="mb-8">
+        <div className="mb-6">
           <button onClick={() => router.push('/rooms')}
             className="text-gray-500 hover:text-white text-sm mb-4 flex items-center gap-1 transition-colors">
             ← {t('back')}
@@ -68,28 +128,42 @@ function CardGrid({ roomId, roomName, roomTier, entryFee }) {
             {t('selectCard.joining')} <span className="text-gold-400 font-bold">{roomName}</span> · {t('selectCard.entryFee')}:{' '}
             <span className="text-gold-400 font-bold">{entryFee} ETB</span>
           </p>
+          <p className="text-xs text-gray-500 mt-1">Select up to {MAX_CARDS} cards · Each card costs {entryFee} ETB</p>
         </div>
 
-        <div className={`card-gold border ${tierBorder[roomTier] || 'border-gold-500/30'} ${tierGlow[roomTier] || ''} flex flex-wrap items-center justify-between gap-4 mb-8`}>
-          <div className="flex items-center gap-6">
+        {/* Info bar */}
+        <div className={`card-gold border ${tierBorder[roomTier] || 'border-gold-500/30'} ${tierGlow[roomTier] || ''} flex flex-wrap items-center justify-between gap-4 mb-6`}>
+          <div className="flex items-center gap-6 flex-wrap">
             <div>
               <p className="text-xs text-gray-400">{t('selectCard.yourBalance')}</p>
               <p className="text-xl font-black text-gold-400">{parseFloat(balance || 0).toFixed(2)} ETB</p>
             </div>
             <div>
-              <p className="text-xs text-gray-400">{t('selectCard.entryFee')}</p>
-              <p className="text-xl font-black text-white">{entryFee} ETB</p>
+              <p className="text-xs text-gray-400">{t('selectCard.entryFee')} × {selectedCards.length}</p>
+              <p className="text-xl font-black text-white">{totalCost.toFixed(2)} ETB</p>
             </div>
             <div>
               <p className="text-xs text-gray-400">{t('selectCard.selectedCard')}</p>
-              <p className="text-xl font-black text-green-400">{selected ? `#${selected}` : '—'}</p>
+              <div className="flex gap-1 flex-wrap">
+                {selectedCards.length === 0
+                  ? <p className="text-xl font-black text-gray-500">—</p>
+                  : selectedCards.map(n => (
+                    <span key={n} className="bg-gold-500 text-navy-950 font-black text-sm px-2 py-1 rounded-lg">#{n}</span>
+                  ))}
+              </div>
             </div>
           </div>
-          <button onClick={handleConfirm} disabled={!selected || joining} className="btn-primary px-8 disabled:opacity-40">
-            {joining ? t('loading') : selected ? `${t('selectCard.confirmCard')} #${selected}` : t('selectCard.noCardSelected')}
+          <button onClick={handleConfirm} disabled={selectedCards.length === 0 || joining || !canAfford}
+            className="btn-primary px-8 disabled:opacity-40">
+            {joining
+              ? (pendingCard ? `Adding card #${pendingCard}…` : 'Joining…')
+              : selectedCards.length === 0
+              ? t('selectCard.noCardSelected')
+              : `${t('selectCard.confirmCard')} (${selectedCards.length})`}
           </button>
         </div>
 
+        {/* Legend */}
         <div className="flex gap-4 mb-5 flex-wrap">
           <div className="flex items-center gap-2 text-sm text-gray-400">
             <div className="w-5 h-5 rounded bg-navy-900 border border-navy-600" /> {t('selectCard.available')}
@@ -102,24 +176,37 @@ function CardGrid({ roomId, roomName, roomTier, entryFee }) {
           </div>
         </div>
 
+        {/* Card grid */}
         <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
           {Array.from({ length: 80 }, (_, i) => i + 1).map((num) => {
             const isTaken = takenCards.has(num);
-            const isSelected = selected === num;
+            const isSelected = selectedCards.includes(num);
+            const selIdx = selectedCards.indexOf(num);
             return (
               <motion.button key={num}
                 whileTap={!isTaken ? { scale: 0.85 } : {}}
                 whileHover={!isTaken ? { scale: 1.1 } : {}}
-                onClick={() => { if (isTaken) { toast.error(`Card #${num} is already taken`); return; } setSelected(num); }}
-                className={`aspect-square rounded-xl flex items-center justify-center font-bold text-sm transition-all duration-150 select-none
-                  ${isTaken ? 'bg-red-900/40 border border-red-800/50 text-red-700 cursor-not-allowed'
-                    : isSelected ? 'bg-gold-gradient text-navy-950 shadow-gold cursor-pointer'
+                onClick={() => toggleCard(num)}
+                className={`aspect-square rounded-xl flex items-center justify-center font-bold text-sm transition-all duration-150 select-none relative
+                  ${isTaken
+                    ? 'bg-red-900/40 border border-red-800/50 text-red-700 cursor-not-allowed'
+                    : isSelected
+                    ? 'bg-gold-gradient text-navy-950 shadow-gold cursor-pointer'
                     : 'bg-navy-900 border border-navy-700 text-gray-300 hover:border-gold-500/60 hover:text-white cursor-pointer'}`}>
                 {num}
+                {isSelected && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-green-500 text-white text-xs rounded-full flex items-center justify-center font-black">
+                    {selIdx + 1}
+                  </span>
+                )}
               </motion.button>
             );
           })}
         </div>
+
+        <p className="text-center text-xs text-gray-600 mt-6">
+          Click to select/deselect · Maximum {MAX_CARDS} cards · Numbers badge shows selection order
+        </p>
       </main>
     </div>
   );

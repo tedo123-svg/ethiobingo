@@ -38,10 +38,10 @@ export default function ActiveGamePage() {
   const { user, isInitialized, initialize, refreshBalance } = useAuthStore();
   const { t } = useLanguage();
   const {
-    socket, currentSession, myCard, cardNumber, gameStatus, countdown,
+    socket, currentSession, myCard, myCards, cardNumber, gameStatus, countdown,
     totalPlayers, winnerPrize, winner, autoMark,
-    calledNumbers, markedNumbers,
-    chatMessages, resetGame, joinedGame,
+    calledNumbers, markedNumbers, markedNumbersSets,
+    chatMessages, resetGame, joinedGame, cardAdded,
   } = useGameStore();
 
   const [chatInput, setChatInput] = useState('');
@@ -93,15 +93,27 @@ export default function ActiveGamePage() {
     };
   }, [socket]);
 
-  // Auto-claim: fires when autoMark is on and a win is detected
+  // Listen for card_added (extra card confirmed by server)
   useEffect(() => {
-    if (!autoMark || gameStatus !== 'active' || claiming || !myCard) return;
-    if (checkWin(myCard, markedNumbers)) {
-      setClaiming(true);
-      socket?.emit('claim_bingo', { session_id: currentSession });
-      setTimeout(() => setClaiming(false), 5000);
+    if (!socket) return;
+    const onCardAdded = (data) => { cardAdded(data); refreshBalance(); };
+    socket.on('card_added', onCardAdded);
+    return () => socket.off('card_added', onCardAdded);
+  }, [socket]);
+
+  // Auto-claim: check all cards
+  useEffect(() => {
+    if (!autoMark || gameStatus !== 'active' || claiming) return;
+    const cards = myCards.length > 0 ? myCards : (myCard ? [{ card: myCard }] : []);
+    for (let i = 0; i < cards.length; i++) {
+      if (checkWin(cards[i].card, markedNumbersSets[i] || markedNumbers)) {
+        setClaiming(true);
+        socket?.emit('claim_bingo', { session_id: currentSession });
+        setTimeout(() => setClaiming(false), 5000);
+        break;
+      }
     }
-  }, [markedNumbers]);
+  }, [markedNumbersSets]);
 
   const handleClaimBingo = () => {
     if (!socket || !currentSession || claiming) return;
@@ -327,9 +339,26 @@ export default function ActiveGamePage() {
             </div>
           </div>
 
-          {/* Right: Bingo card */}
+          {/* Right: Bingo card(s) */}
           <div className="lg:col-span-2">
-            {myCard ? (
+            {myCards.length > 1 ? (
+              <div className="space-y-4">
+                {myCards.map((item, idx) => (
+                  <div key={item.card_number || idx} className="card">
+                    <div className="flex items-center justify-between mb-3">
+                      <h2 className="text-lg font-bold text-white">
+                        {t('game.yourBingoCard')} <span className="text-gold-400">#{item.card_number}</span>
+                        <span className="ml-2 text-xs bg-navy-700 text-gray-400 px-2 py-0.5 rounded-full">{idx + 1}/{myCards.length}</span>
+                      </h2>
+                      <span className="text-xs bg-green-900/40 text-green-400 px-2 py-1 rounded-full">
+                        {t('game.centreIsFree')}
+                      </span>
+                    </div>
+                    <BingoCard card={item.card} sessionId={currentSession} cardIndex={idx} />
+                  </div>
+                ))}
+              </div>
+            ) : myCard ? (
               <div className="card">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-lg font-bold text-white">
@@ -339,7 +368,7 @@ export default function ActiveGamePage() {
                     {t('game.centreIsFree')}
                   </span>
                 </div>
-                <BingoCard card={myCard} sessionId={currentSession} />
+                <BingoCard card={myCard} sessionId={currentSession} cardIndex={0} />
               </div>
             ) : (
               <div className="card flex items-center justify-center min-h-64">

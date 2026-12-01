@@ -15,14 +15,17 @@ const colColors = {
   O: 'bg-red-600 text-white',
 };
 
-export default function BingoCard({ card, sessionId }) {
-  const { markedNumbers, calledNumbers, markNumber, autoMark } = useGameStore();
+export default function BingoCard({ card, sessionId, cardIndex = 0 }) {
+  const { markedNumbers, markedNumbersSets, calledNumbers, markNumber, autoMark } = useGameStore();
   const { t } = useLanguage();
   const calledSet = useMemo(() => new Set(calledNumbers), [calledNumbers]);
 
+  // Use per-card marked set when available (multi-card support)
+  const markedSet = markedNumbersSets[cardIndex] || markedNumbers;
+
   const handleCellClick = (num) => {
-    if (num === 0) return; // FREE space
-    if (!autoMark) markNumber(num);
+    if (num === 0) return;
+    if (!autoMark) markNumber(num, cardIndex);
   };
 
   if (!card) return null;
@@ -32,13 +35,7 @@ export default function BingoCard({ card, sessionId }) {
       {/* Header row */}
       <div className="grid grid-cols-5 gap-1 mb-1">
         {COLUMNS.map((col) => (
-          <div
-            key={col}
-            className={clsx(
-              'flex items-center justify-center rounded-lg font-black text-lg h-10',
-              colColors[col]
-            )}
-          >
+          <div key={col} className={clsx('flex items-center justify-center rounded-lg font-black text-lg h-10', colColors[col])}>
             {col}
           </div>
         ))}
@@ -50,7 +47,7 @@ export default function BingoCard({ card, sessionId }) {
           COLUMNS.map((col) => {
             const num = card[col]?.[row];
             const isFree = num === 0;
-            const isMarked = isFree || markedNumbers.has(num);
+            const isMarked = isFree || markedSet.has(num);
             const isCalled = isFree || calledSet.has(num);
 
             return (
@@ -60,25 +57,15 @@ export default function BingoCard({ card, sessionId }) {
                 whileTap={!isFree ? { scale: 0.9 } : {}}
                 className={clsx(
                   'bingo-cell h-10 sm:h-12 md:h-14 text-sm md:text-base',
-                  isFree
-                    ? 'bingo-cell-free cursor-default'
-                    : isMarked
-                    ? 'bingo-cell-marked'
-                    : isCalled
-                    ? 'bingo-cell-default bingo-cell-called'
+                  isFree ? 'bingo-cell-free cursor-default'
+                    : isMarked ? 'bingo-cell-marked'
+                    : isCalled ? 'bingo-cell-default bingo-cell-called'
                     : 'bingo-cell-default'
                 )}
                 initial={false}
-                animate={isMarked && !isFree ? {
-                  scale: [1, 1.15, 1],
-                  transition: { duration: 0.2 },
-                } : {}}
+                animate={isMarked && !isFree ? { scale: [1, 1.15, 1], transition: { duration: 0.2 } } : {}}
               >
-                {isFree ? (
-                  <span className="text-xs font-black">FREE</span>
-                ) : (
-                  <span>{num}</span>
-                )}
+                {isFree ? <span className="text-xs font-black">FREE</span> : <span>{num}</span>}
               </motion.button>
             );
           })
