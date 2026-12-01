@@ -366,24 +366,6 @@ export default function ActiveGamePage() {
               </div>
             )}
           </div>
-            ) : myCard ? (
-              <div className="card">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-bold text-white">
-                    {t('game.yourBingoCard')} {cardNumber && <span className="text-gold-400">#{cardNumber}</span>}
-                  </h2>
-                  <span className="text-xs bg-green-900/40 text-green-400 px-2 py-1 rounded-full">
-                    {t('game.centreIsFree')}
-                  </span>
-                </div>
-                <BingoCard card={myCard} sessionId={currentSession} cardIndex={0} />
-              </div>
-            ) : (
-              <div className="card flex items-center justify-center min-h-64">
-                <p className="text-gray-500">{t('game.waitingForCard')}</p>
-              </div>
-            )}
-          </div>
         </div>
       </main>
     </div>
