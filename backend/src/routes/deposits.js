@@ -52,6 +52,26 @@ router.get('/agents', authenticate, async (req, res, next) => {
   }
 });
 
+// GET /api/deposits/random-agent — returns one randomly assigned active agent
+router.get('/random-agent', authenticate, async (req, res, next) => {
+  try {
+    const result = await query(
+      `SELECT a.id, a.agent_code, a.display_name, a.phone_number,
+        a.payment_instructions, a.payment_method, a.payment_account, a.is_online
+       FROM agents a
+       WHERE a.is_active = true
+       ORDER BY RANDOM()
+       LIMIT 1`
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'No active agents available' });
+    }
+    res.json({ success: true, data: result.rows[0] });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // POST /api/deposits — create a deposit request (with optional JPG/PDF receipt file)
 router.post('/', authenticate, upload.single('receipt'), async (req, res, next) => {
   let savedFilePath = null;

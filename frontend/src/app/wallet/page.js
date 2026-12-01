@@ -57,7 +57,6 @@ export default function WalletPage() {
   const [transactions, setTransactions] = useState([]);
   const [deposits, setDeposits] = useState([]);
   const [withdrawals, setWithdrawals] = useState([]);
-  const [agents, setAgents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [txType, setTxType] = useState('');
   const [txPage, setTxPage] = useState(1);
@@ -71,6 +70,7 @@ export default function WalletPage() {
   const [receiptPreview, setReceiptPreview] = useState(null);
   const [submittingDeposit, setSubmittingDeposit] = useState(false);
   const [selectedAgent, setSelectedAgent] = useState(null);
+  const [loadingAgent, setLoadingAgent] = useState(false);
 
   const API_URL = getApiUrl();
 
@@ -98,14 +98,12 @@ export default function WalletPage() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [walletRes, agentsRes, depositsRes, withdrawalsRes] = await Promise.all([
+      const [walletRes, depositsRes, withdrawalsRes] = await Promise.all([
         api.get('/wallet'),
-        api.get('/deposits/agents'),
         api.get('/deposits?limit=5'),
         api.get('/withdrawals?limit=5'),
       ]);
       if (walletRes.data.success) setWallet(walletRes.data.data);
-      if (agentsRes.data.success) setAgents(agentsRes.data.data);
       if (depositsRes.data.success) setDeposits(depositsRes.data.data.deposits || []);
       if (withdrawalsRes.data.success) setWithdrawals(withdrawalsRes.data.data.withdrawals || []);
       await loadTransactions();
@@ -114,6 +112,24 @@ export default function WalletPage() {
       toast.error('Failed to load wallet data');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchRandomAgent = async () => {
+    setLoadingAgent(true);
+    try {
+      const res = await api.get('/deposits/random-agent');
+      if (res.data.success) {
+        const agent = res.data.data;
+        setSelectedAgent(agent);
+        setDepositForm(f => ({ ...f, agent_id: agent.id }));
+      } else {
+        toast.error('No active agents available');
+      }
+    } catch {
+      toast.error('Could not assign an agent. Try again.');
+    } finally {
+      setLoadingAgent(false);
     }
   };
 
@@ -181,6 +197,7 @@ export default function WalletPage() {
         setShowDeposit(false);
         setDepositStep(1);
         setDepositForm({ agent_id: '', amount: '', payment_method: 'TeleBirr', payment_reference: '' });
+        setSelectedAgent(null);
         clearReceipt();
         loadAll();
       }
@@ -242,7 +259,7 @@ export default function WalletPage() {
 
         {/* Action buttons */}
         <div className="flex gap-4 mb-8">
-          <button onClick={() => setShowDeposit(true)} className="btn-primary flex items-center gap-2">
+          <button onClick={() => { setShowDeposit(true); fetchRandomAgent(); }} className="btn-primary flex items-center gap-2">
             <FaArrowDown /> Deposit Funds
           </button>
           <button onClick={() => setShowWithdraw(true)} className="btn-secondary flex items-center gap-2">
@@ -376,11 +393,11 @@ export default function WalletPage() {
       </main>
 
       {/* ===== DEPOSIT MODAL ===== */}
-      <Modal isOpen={showDeposit} onClose={() => { setShowDeposit(false); setDepositStep(1); clearReceipt(); }} title="Deposit Funds" maxWidth="max-w-lg">
+      <Modal isOpen={showDeposit} onClose={() => { setShowDeposit(false); setDepositStep(1); clearReceipt(); setSelectedAgent(null); setDepositForm({ agent_id: '', amount: '', payment_method: 'TeleBirr', payment_reference: '' }); }} title="Deposit Funds" maxWidth="max-w-lg">
         {depositStep === 1 && (
           <div className="space-y-5">
             <p className="text-sm text-gray-400">
-              Select an agent, enter your deposit amount, then follow the payment instructions.
+              Enter the amount you want to deposit. An agent will be assigned to process your payment.
             </p>
 
             <div>
@@ -393,62 +410,42 @@ export default function WalletPage() {
               />
             </div>
 
+            {/* Assigned agent card */}
             <div>
-              <label className="label">Select Payment Agent</label>
-              {agents.length === 0 ? (
-                <p className="text-gray-500 text-sm">No active agents available</p>
+              <label className="label">Assigned Agent</label>
+              {loadingAgent ? (
+                <div className="flex items-center gap-3 p-3 rounded-xl border border-navy-600 bg-navy-900">
+                  <div className="w-8 h-8 bg-navy-700 rounded-full animate-pulse" />
+                  <p className="text-gray-500 text-sm">Assigning agent...</p>
+                </div>
+              ) : selectedAgent ? (
+                <div className="flex items-center gap-3 p-3 rounded-xl border border-gold-500 bg-gold-500/10">
+                  <div className="w-8 h-8 bg-gold-gradient rounded-full flex items-center justify-center text-navy-950 font-bold text-xs flex-shrink-0">
+                    {selectedAgent.agent_code}
+                  </div>
+                  <div className="flex-1">
+                    <p className="font-medium text-white text-sm">{selectedAgent.display_name}</p>
+                    <p className="text-xs text-gray-400">{selectedAgent.payment_method} · {selectedAgent.phone_number}</p>
+                  </div>
+                  {selectedAgent.is_online && <span className="w-2 h-2 bg-green-400 rounded-full" title="Online" />}
+                </div>
               ) : (
-                <div className="space-y-2">
-                  {agents.map((agent) => (
-                    <label key={agent.id}
-                      className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors
-                        ${depositForm.agent_id === agent.id
-                          ? 'border-gold-500 bg-gold-500/10'
-                          : 'border-navy-600 hover:border-navy-500'}`}
-                    >
-                      <input
-                        type="radio" name="agent"
-                        value={agent.id}
-                        checked={depositForm.agent_id === agent.id}
-                        onChange={() => {
-                          setDepositForm({
-                            ...depositForm,
-                            agent_id: agent.id,
-                            payment_method: 'TeleBirr',
-                          });
-                          setSelectedAgent(agent);
-                        }}
-                        className="hidden"
-                      />
-                      <div className="w-8 h-8 bg-gold-gradient rounded-full flex items-center justify-center text-navy-950 font-bold text-xs">
-                        {agent.agent_code}
-                      </div>
-                      <div className="flex-1">
-                        <p className="font-medium text-white text-sm">{agent.display_name}</p>
-                        <p className="text-xs text-gray-400">{agent.payment_method} · {agent.phone_number}</p>
-                      </div>
-                      {agent.is_online && (
-                        <span className="w-2 h-2 bg-green-400 rounded-full" title="Online" />
-                      )}
-                    </label>
-                  ))}
+                <div className="flex items-center justify-between p-3 rounded-xl border border-red-800/50 bg-red-950/30">
+                  <p className="text-red-400 text-sm">No agents available</p>
+                  <button onClick={fetchRandomAgent} className="text-xs text-gold-400 hover:underline">Retry</button>
                 </div>
               )}
             </div>
 
             <div>
               <label className="label">Payment Method</label>
-              <select
-                value="TeleBirr"
-                disabled
-                className="input-field opacity-90 cursor-not-allowed"
-              >
+              <select value="TeleBirr" disabled className="input-field opacity-90 cursor-not-allowed">
                 <option value="TeleBirr">TeleBirr</option>
               </select>
             </div>
 
             <button
-              disabled={!depositForm.agent_id || !depositForm.amount}
+              disabled={!depositForm.agent_id || !depositForm.amount || loadingAgent}
               onClick={() => setDepositStep(2)}
               className="btn-primary w-full disabled:opacity-50"
             >
