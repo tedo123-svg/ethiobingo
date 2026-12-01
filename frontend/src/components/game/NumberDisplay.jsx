@@ -2,6 +2,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
 import useGameStore from '../../store/gameStore';
+import { useLanguage } from '../../lib/LanguageContext';
 
 const colColors = {
   B: 'from-blue-600 to-blue-800',
@@ -39,63 +40,48 @@ function BingoBall({ number, size = 'lg', dimmed = false }) {
 
 export default function NumberDisplay() {
   const { currentNumber, calledNumbers, gameStatus } = useGameStore();
-
+  const { t } = useLanguage();
   const recent = [...calledNumbers].reverse().slice(0, 8);
 
   return (
     <div className="card text-center">
-      <h3 className="text-sm text-gray-400 font-medium mb-3 uppercase tracking-wider">Current Number</h3>
+      <h3 className="text-sm text-gray-400 font-medium mb-3 uppercase tracking-wider">{t('game.currentNumber')}</h3>
 
-      {/* Current number */}
       <div className="flex justify-center mb-4 min-h-20">
         <AnimatePresence mode="wait">
           {currentNumber ? (
-            <motion.div
-              key={currentNumber}
+            <motion.div key={currentNumber}
               initial={{ rotateY: 90, scale: 0.5, opacity: 0 }}
               animate={{ rotateY: 0, scale: 1, opacity: 1 }}
               exit={{ scale: 0.8, opacity: 0 }}
-              transition={{ duration: 0.2, type: 'spring', stiffness: 300, damping: 20 }}
-            >
-              <div className={clsx(
-                'w-20 h-20 rounded-full flex flex-col items-center justify-center font-black shadow-gold-lg',
-                `bg-gradient-to-br ${colColors[getColumn(currentNumber)]}`,
-                'border-4 border-gold-400'
-              )}>
+              transition={{ duration: 0.2, type: 'spring', stiffness: 300, damping: 20 }}>
+              <div className={clsx('w-20 h-20 rounded-full flex flex-col items-center justify-center font-black shadow-gold-lg',
+                `bg-gradient-to-br ${colColors[getColumn(currentNumber)]}`, 'border-4 border-gold-400')}>
                 <span className="text-white/70 text-xs leading-none">{getColumn(currentNumber)}</span>
                 <span className="text-white text-3xl leading-none">{currentNumber}</span>
               </div>
             </motion.div>
           ) : (
-            <motion.div
-              key="waiting"
-              className="w-20 h-20 rounded-full bg-navy-900 border-2 border-navy-600 flex items-center justify-center"
-            >
+            <motion.div key="waiting"
+              className="w-20 h-20 rounded-full bg-navy-900 border-2 border-navy-600 flex items-center justify-center">
               <span className="text-gray-600 text-xs text-center px-2">
-                {gameStatus === 'waiting' ? 'Waiting...' : gameStatus === 'starting' ? 'Starting...' : '—'}
+                {gameStatus === 'waiting' ? t('game.waitingPlayers') : gameStatus === 'starting' ? t('game.starting') : '—'}
               </span>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
 
-      {/* Called count */}
-      <p className="text-xs text-gray-500 mb-3">
-        {calledNumbers.length} / 75 numbers called
-      </p>
+      <p className="text-xs text-gray-500 mb-3">{calledNumbers.length} / 75 {t('game.numbersCalled')}</p>
 
-      {/* Progress bar */}
       <div className="w-full bg-navy-900 rounded-full h-1.5 mb-4">
-        <div
-          className="bg-gold-gradient h-1.5 rounded-full transition-all duration-500"
-          style={{ width: `${(calledNumbers.length / 75) * 100}%` }}
-        />
+        <div className="bg-gold-gradient h-1.5 rounded-full transition-all duration-500"
+          style={{ width: `${(calledNumbers.length / 75) * 100}%` }} />
       </div>
 
-      {/* Recent numbers */}
       {recent.length > 0 && (
         <div>
-          <p className="text-xs text-gray-500 mb-2">Recent Numbers</p>
+          <p className="text-xs text-gray-500 mb-2">{t('game.recentNumbers')}</p>
           <div className="flex flex-wrap gap-1.5 justify-center">
             {recent.map((n, i) => (
               <BingoBall key={`${n}-${i}`} number={n} size="sm" dimmed={i > 3} />

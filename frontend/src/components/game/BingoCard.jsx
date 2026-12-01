@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import clsx from 'clsx';
 import useGameStore from '../../store/gameStore';
+import { useLanguage } from '../../lib/LanguageContext';
 
 const COLUMNS = ['B', 'I', 'N', 'G', 'O'];
 
@@ -16,6 +17,7 @@ const colColors = {
 
 export default function BingoCard({ card, sessionId }) {
   const { markedNumbers, calledNumbers, markNumber, autoMark } = useGameStore();
+  const { t } = useLanguage();
   const calledSet = useMemo(() => new Set(calledNumbers), [calledNumbers]);
 
   const handleCellClick = (num) => {
@@ -84,7 +86,7 @@ export default function BingoCard({ card, sessionId }) {
       </div>
 
       <p className="text-center text-xs text-gray-500 mt-2">
-        {autoMark ? '✓ Auto-marking enabled' : 'Click cells to mark them manually'}
+        {autoMark ? `✓ ${t('game.autoModeActive')}` : t('game.youPlay')}
       </p>
     </div>
   );

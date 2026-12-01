@@ -15,6 +15,7 @@ import BingoCard from '../../../components/game/BingoCard';
 import NumberDisplay from '../../../components/game/NumberDisplay';
 import { PageLoader } from '../../../components/ui/LoadingSpinner';
 import api from '../../../lib/api';
+import { useLanguage } from '../../../lib/LanguageContext';
 
 // Client-side win check
 function checkWin(card, markedNumbers) {
@@ -35,6 +36,7 @@ function checkWin(card, markedNumbers) {
 export default function ActiveGamePage() {
   const router = useRouter();
   const { user, isInitialized, initialize, refreshBalance } = useAuthStore();
+  const { t } = useLanguage();
   const {
     socket, currentSession, myCard, cardNumber, gameStatus, countdown,
     totalPlayers, winnerPrize, winner, autoMark,
@@ -132,10 +134,10 @@ export default function ActiveGamePage() {
   if (!isInitialized || !user || restoring || !currentSession) return <PageLoader />;
 
   const statusLabel = {
-    waiting: '⏳ Waiting for players...',
-    starting: `🎯 Starting in ${countdown}s`,
-    active: '🎮 Game in progress!',
-    completed: '✅ Game over',
+    waiting: t('game.waitingPlayers'),
+    starting: `${t('game.starting')} ${countdown}s`,
+    active: t('game.inProgress'),
+    completed: t('game.gameOver'),
   }[gameStatus] || '...';
 
   return (
@@ -158,70 +160,43 @@ export default function ActiveGamePage() {
             >
               {winner ? (
                 winner.player_id === user.player_id ? (
-                  // YOU WON
                   <>
                     <div className="text-7xl mb-4">🏆</div>
-                    <h2 className="text-4xl font-black text-gold-gradient mb-3">YOU WON!</h2>
+                    <h2 className="text-4xl font-black text-gold-gradient mb-3">{t('game.youWon')}</h2>
                     <p className="text-gray-300 text-sm mb-1">
-                      Pattern: <span className="text-gold-400 font-bold capitalize">{winner.pattern?.replace('_', ' ')}</span>
+                      {t('game.gameMode')}: <span className="text-gold-400 font-bold capitalize">{winner.pattern?.replace('_', ' ')}</span>
                     </p>
-                    <p className="text-5xl font-black text-gold-400 my-4">
-                      +{parseFloat(winner.prize || 0).toFixed(2)} ETB
-                    </p>
-                    <p className="text-green-400 text-sm mb-6">🎉 Prize credited to your wallet!</p>
+                    <p className="text-5xl font-black text-gold-400 my-4">+{parseFloat(winner.prize || 0).toFixed(2)} ETB</p>
+                    <p className="text-green-400 text-sm mb-6">{t('game.prizeCredited')}</p>
                     <div className="flex gap-3">
-                      <button onClick={() => { resetGame(); refreshBalance(); router.push('/rooms'); }}
-                        className="btn-secondary flex-1 py-3">
-                        Rooms
-                      </button>
-                      <button onClick={() => { resetGame(); refreshBalance(); router.push('/rooms'); }}
-                        className="btn-primary flex-1 py-3 text-lg font-black">
-                        🔄 Play Again
-                      </button>
+                      <button onClick={() => { resetGame(); refreshBalance(); router.push('/rooms'); }} className="btn-secondary flex-1 py-3">{t('rooms.title')}</button>
+                      <button onClick={() => { resetGame(); refreshBalance(); router.push('/rooms'); }} className="btn-primary flex-1 py-3 text-lg font-black">{t('game.playAgain')}</button>
                     </div>
                   </>
                 ) : (
-                  // SOMEONE ELSE WON — YOU LOST
                   <>
                     <div className="text-7xl mb-4">❌</div>
-                    <h2 className="text-4xl font-black text-red-400 mb-3">You Lost!</h2>
+                    <h2 className="text-4xl font-black text-red-400 mb-3">{t('game.youLost')}</h2>
                     <p className="text-gray-300 text-sm mb-1">
-                      <span className="font-bold text-white">{winner.name}</span> won with{' '}
+                      <span className="font-bold text-white">{winner.name}</span> {t('game.winsWith')}{' '}
                       <span className="text-gold-400 font-bold capitalize">{winner.pattern?.replace('_', ' ')}</span>
                     </p>
-                    <p className="text-2xl font-bold text-gray-400 my-4">
-                      Prize: {parseFloat(winner.prize || 0).toFixed(2)} ETB
-                    </p>
-                    <p className="text-gray-500 text-sm mb-6">Better luck next time!</p>
+                    <p className="text-2xl font-bold text-gray-400 my-4">{parseFloat(winner.prize || 0).toFixed(2)} ETB</p>
+                    <p className="text-gray-500 text-sm mb-6">{t('game.betterLuck')}</p>
                     <div className="flex gap-3">
-                      <button onClick={() => { resetGame(); refreshBalance(); router.push('/dashboard'); }}
-                        className="btn-secondary flex-1 py-3">
-                        Home
-                      </button>
-                      <button onClick={() => { resetGame(); refreshBalance(); router.push('/rooms'); }}
-                        className="btn-primary flex-1 py-3 text-lg font-black">
-                        🔄 Retry
-                      </button>
+                      <button onClick={() => { resetGame(); refreshBalance(); router.push('/dashboard'); }} className="btn-secondary flex-1 py-3">{t('home')}</button>
+                      <button onClick={() => { resetGame(); refreshBalance(); router.push('/rooms'); }} className="btn-primary flex-1 py-3 text-lg font-black">{t('game.retryBtn')}</button>
                     </div>
                   </>
                 )
               ) : (
-                // NO WINNER — REFUNDED
                 <>
                   <div className="text-7xl mb-4">🎱</div>
-                  <h2 className="text-3xl font-black text-white mb-3">No Winner</h2>
-                  <p className="text-gray-300 text-sm mb-6">
-                    All 75 numbers were called with no winner. Your entry fee has been refunded.
-                  </p>
+                  <h2 className="text-3xl font-black text-white mb-3">{t('game.noWinner')}</h2>
+                  <p className="text-gray-300 text-sm mb-6">{t('game.noWinnerDesc')}</p>
                   <div className="flex gap-3">
-                    <button onClick={() => { resetGame(); refreshBalance(); router.push('/dashboard'); }}
-                      className="btn-secondary flex-1 py-3">
-                      Home
-                    </button>
-                    <button onClick={() => { resetGame(); refreshBalance(); router.push('/rooms'); }}
-                      className="btn-primary flex-1 py-3 text-lg font-black">
-                      🔄 Retry
-                    </button>
+                    <button onClick={() => { resetGame(); refreshBalance(); router.push('/dashboard'); }} className="btn-secondary flex-1 py-3">{t('home')}</button>
+                    <button onClick={() => { resetGame(); refreshBalance(); router.push('/rooms'); }} className="btn-primary flex-1 py-3 text-lg font-black">{t('game.retryBtn')}</button>
                   </div>
                 </>
               )}
@@ -244,9 +219,8 @@ export default function ActiveGamePage() {
               )}
             </p>
           </div>
-          <button onClick={handleLeave}
-            className="flex items-center gap-2 btn-secondary text-sm py-2 px-4">
-            <FaArrowLeft size={12} /> Leave Room
+          <button onClick={handleLeave} className="flex items-center gap-2 btn-secondary text-sm py-2 px-4">
+            <FaArrowLeft size={12} /> {t('game.leaveRoom')}
           </button>
         </div>
 
@@ -255,32 +229,27 @@ export default function ActiveGamePage() {
           <div className="card py-3 text-center">
             <FaUsers className="text-blue-400 mx-auto mb-1" size={16} />
             <p className="text-white font-bold text-xl">{totalPlayers}</p>
-            <p className="text-xs text-gray-500">Players</p>
+            <p className="text-xs text-gray-500">{t('game.players')}</p>
           </div>
           <div className="card py-3 text-center">
             <FaTrophy className="text-gold-400 mx-auto mb-1" size={16} />
             <p className="text-gold-400 font-bold text-xl">{parseFloat(winnerPrize || 0).toFixed(0)}</p>
-            <p className="text-xs text-gray-500">Prize ETB</p>
+            <p className="text-xs text-gray-500">{t('game.prize')}</p>
           </div>
           <div className="card py-3 text-center">
             <div className={`w-3 h-3 rounded-full mx-auto mb-1 ${gameStatus === 'active' ? 'bg-green-400 animate-pulse' : 'bg-gray-600'}`} />
             <p className="text-white font-bold text-sm capitalize">{gameStatus || '—'}</p>
-            <p className="text-xs text-gray-500">Status</p>
+            <p className="text-xs text-gray-500">{t('game.status')}</p>
           </div>
         </div>
 
         {/* Big countdown */}
         {gameStatus === 'starting' && countdown > 0 && (
-          <motion.div
-            className="text-center py-6 mb-6"
-            key={countdown}
-            initial={{ scale: 1.3, opacity: 0.5 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ duration: 0.3 }}
-          >
-            <p className="text-gray-400 mb-2">Game starting in</p>
+          <motion.div className="text-center py-6 mb-6" key={countdown}
+            initial={{ scale: 1.3, opacity: 0.5 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.3 }}>
+            <p className="text-gray-400 mb-2">{t('game.gameStartingIn')}</p>
             <p className="text-9xl font-black text-gold-gradient leading-none">{countdown}</p>
-            <p className="text-gray-500 text-sm mt-2">Get ready!</p>
+            <p className="text-gray-500 text-sm mt-2">{t('game.getReady')}</p>
           </motion.div>
         )}
 
@@ -293,48 +262,36 @@ export default function ActiveGamePage() {
               <>
                 {/* Mode selector */}
                 <div className="card p-1">
-                  <p className="text-xs text-gray-500 text-center mb-2">Game Mode</p>
+                  <p className="text-xs text-gray-500 text-center mb-2">{t('game.gameMode')}</p>
                   <div className="grid grid-cols-2 gap-1">
-                    <button
-                      onClick={() => handleSetMode(true)}
+                    <button onClick={() => handleSetMode(true)}
                       className={`flex flex-col items-center gap-1 py-3 px-2 rounded-xl transition-all text-sm font-bold
-                        ${autoMark ? 'bg-gold-gradient text-navy-950' : 'bg-navy-900 text-gray-400 hover:text-white'}`}
-                    >
+                        ${autoMark ? 'bg-gold-gradient text-navy-950' : 'bg-navy-900 text-gray-400 hover:text-white'}`}>
                       <FaRobot size={18} />
-                      <span>Auto</span>
-                      <span className="text-xs font-normal opacity-70">System plays</span>
+                      <span>{t('game.auto')}</span>
+                      <span className="text-xs font-normal opacity-70">{t('game.systemPlays')}</span>
                     </button>
-                    <button
-                      onClick={() => handleSetMode(false)}
+                    <button onClick={() => handleSetMode(false)}
                       className={`flex flex-col items-center gap-1 py-3 px-2 rounded-xl transition-all text-sm font-bold
-                        ${!autoMark ? 'bg-gold-gradient text-navy-950' : 'bg-navy-900 text-gray-400 hover:text-white'}`}
-                    >
+                        ${!autoMark ? 'bg-gold-gradient text-navy-950' : 'bg-navy-900 text-gray-400 hover:text-white'}`}>
                       <FaHandPointer size={18} />
-                      <span>Manual</span>
-                      <span className="text-xs font-normal opacity-70">You play</span>
+                      <span>{t('game.manual')}</span>
+                      <span className="text-xs font-normal opacity-70">{t('game.youPlay')}</span>
                     </button>
                   </div>
                 </div>
 
-                {/* BINGO button — manual mode only */}
                 {!autoMark && (
-                  <motion.button
-                    whileTap={{ scale: 0.93 }}
-                    onClick={handleClaimBingo}
-                    disabled={claiming}
-                    className="w-full py-5 rounded-2xl font-black text-2xl text-navy-950
-                               bg-gold-gradient shadow-gold-lg hover:shadow-gold
-                               transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {claiming ? '✅ Validating...' : '🎉 BINGO!'}
+                  <motion.button whileTap={{ scale: 0.93 }} onClick={handleClaimBingo} disabled={claiming}
+                    className="w-full py-5 rounded-2xl font-black text-2xl text-navy-950 bg-gold-gradient shadow-gold-lg hover:shadow-gold transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                    {claiming ? t('game.validating') : t('game.bingo')}
                   </motion.button>
                 )}
 
-                {/* Auto mode indicator */}
                 {autoMark && (
                   <div className="bg-green-900/20 border border-green-700/40 rounded-xl p-3 text-center">
-                    <p className="text-green-400 text-sm font-medium">🤖 Auto mode active</p>
-                    <p className="text-gray-500 text-xs mt-0.5">System marks numbers and claims BINGO for you</p>
+                    <p className="text-green-400 text-sm font-medium">{t('game.autoModeActive')}</p>
+                    <p className="text-gray-500 text-xs mt-0.5">{t('game.autoModeDesc')}</p>
                   </div>
                 )}
               </>
@@ -342,18 +299,16 @@ export default function ActiveGamePage() {
 
             {/* Chat */}
             <div className="card">
-              <button
-                onClick={() => setShowChat(!showChat)}
-                className="flex items-center justify-between w-full text-sm text-gray-400 hover:text-white"
-              >
-                <span className="flex items-center gap-2"><FaComments /> Room Chat</span>
+              <button onClick={() => setShowChat(!showChat)}
+                className="flex items-center justify-between w-full text-sm text-gray-400 hover:text-white">
+                <span className="flex items-center gap-2"><FaComments /> {t('game.roomChat')}</span>
                 <span>{showChat ? '▲' : '▼'}</span>
               </button>
               {showChat && (
                 <div className="mt-3">
                   <div className="h-28 overflow-y-auto space-y-1 mb-2 pr-1">
                     {chatMessages.length === 0
-                      ? <p className="text-gray-600 text-xs text-center pt-8">No messages yet</p>
+                      ? <p className="text-gray-600 text-xs text-center pt-8">{t('game.noMessages')}</p>
                       : chatMessages.map((m, i) => (
                         <p key={i} className="text-xs">
                           <span className="text-gold-400 font-semibold">{m.player_id}: </span>
@@ -362,15 +317,10 @@ export default function ActiveGamePage() {
                       ))}
                   </div>
                   <div className="flex gap-2">
-                    <input
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
+                    <input value={chatInput} onChange={(e) => setChatInput(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && sendChat()}
-                      placeholder="Say something…"
-                      className="input-field flex-1 py-2 text-sm"
-                      maxLength={200}
-                    />
-                    <button onClick={sendChat} className="btn-primary py-2 px-3 text-sm">Send</button>
+                      placeholder={t('game.saySomething')} className="input-field flex-1 py-2 text-sm" maxLength={200} />
+                    <button onClick={sendChat} className="btn-primary py-2 px-3 text-sm">{t('game.send')}</button>
                   </div>
                 </div>
               )}
@@ -383,17 +333,17 @@ export default function ActiveGamePage() {
               <div className="card">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-lg font-bold text-white">
-                    Your Bingo Card {cardNumber && <span className="text-gold-400">#{cardNumber}</span>}
+                    {t('game.yourBingoCard')} {cardNumber && <span className="text-gold-400">#{cardNumber}</span>}
                   </h2>
                   <span className="text-xs bg-green-900/40 text-green-400 px-2 py-1 rounded-full">
-                    Centre = FREE space
+                    {t('game.centreIsFree')}
                   </span>
                 </div>
                 <BingoCard card={myCard} sessionId={currentSession} />
               </div>
             ) : (
               <div className="card flex items-center justify-center min-h-64">
-                <p className="text-gray-500">Waiting for your card…</p>
+                <p className="text-gray-500">{t('game.waitingForCard')}</p>
               </div>
             )}
           </div>
