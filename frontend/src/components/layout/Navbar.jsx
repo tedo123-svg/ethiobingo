@@ -48,7 +48,7 @@ export default function Navbar() {
   const isActive = (path) => pathname === path || pathname.startsWith(path + '/');
 
   const isAdmin = user.role === 'admin' || user.role === 'superadmin';
-  const isAdminPage = pathname.startsWith('/admin');
+  const isAdminPage = pathname === '/admin' || pathname?.startsWith('/admin/');
 
   if (!user) return null;
 
