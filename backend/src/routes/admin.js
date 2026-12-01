@@ -480,4 +480,106 @@ router.get('/reports/financial', authenticate, isAdmin, async (req, res, next) =
   }
 });
 
+// POST /api/admin/players/:playerId/adjust-balance
+// Admin manually adds or deducts balance from a player by player_id
+router.post('/players/:playerId/adjust-balance', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const { amount, note } = req.body;
+    const { playerId } = req.params;
+
+    if (!amount || isNaN(parseFloat(amount))) {
+      return res.status(400).json({ success: false, message: 'Valid amount is required' });
+    }
+
+    const parsedAmount = parseFloat(parseFloat(amount).toFixed(2));
+    if (parsedAmount === 0) {
+      return res.status(400).json({ success: false, message: 'Amount cannot be zero' });
+    }
+
+    // Find user by player_id
+    const userRes = await query(
+      'SELECT id, full_name, player_id FROM users WHERE player_id = $1',
+      [playerId.toUpperCase()]
+    );
+    if (userRes.rows.length === 0) {
+      return res.status(404).json({ success: false, message: `Player ID ${playerId} not found` });
+    }
+    const targetUser = userRes.rows[0];
+
+    const result = await withTransaction(async (client) => {
+      const walletRes = await client.query(
+        'SELECT id, available_balance FROM wallets WHERE user_id = $1 FOR UPDATE',
+        [targetUser.id]
+      );
+      if (walletRes.rows.length === 0) {
+        return { error: 'Wallet not found' };
+      }
+
+      const wallet = walletRes.rows[0];
+      const currentBalance = parseFloat(wallet.available_balance);
+      const newBalance = +(currentBalance + parsedAmount).toFixed(2);
+
+      if (newBalance < 0) {
+        return { error: `Insufficient balance. Current: ${currentBalance.toFixed(2)} ETB` };
+      }
+
+      await client.query(
+        `UPDATE wallets SET available_balance = $1,
+          total_deposited = CASE WHEN $2 > 0 THEN total_deposited + $2 ELSE total_deposited END,
+          updated_at = NOW()
+         WHERE id = $3`,
+        [newBalance, parsedAmount > 0 ? parsedAmount : 0, wallet.id]
+      );
+
+      await client.query(
+        `INSERT INTO wallet_transactions
+          (idempotency_key, wallet_id, user_id, transaction_type, amount, balance_before, balance_after,
+           description, status, is_demo, metadata)
+         VALUES ($1,$2,$3,'adjustment',$4,$5,$6,$7,'completed',false,$8)`,
+        [
+          uuidv4(), wallet.id, targetUser.id,
+          Math.abs(parsedAmount), currentBalance, newBalance,
+          note || `Manual balance adjustment by admin (${req.user.player_id})`,
+          JSON.stringify({ adjusted_by: req.user.id, reason: note || 'Manual admin adjustment' }),
+        ]
+      );
+
+      await client.query(
+        "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata) VALUES ($1, 'balance_adjusted', 'user', $2, $3)",
+        [req.user.id, targetUser.id, JSON.stringify({ amount: parsedAmount, new_balance: newBalance, note })]
+      );
+
+      await client.query(
+        "INSERT INTO notifications (user_id, title, message, type) VALUES ($1, $2, $3, $4)",
+        [
+          targetUser.id,
+          parsedAmount > 0 ? 'Balance Added' : 'Balance Deducted',
+          `${Math.abs(parsedAmount).toFixed(2)} ETB has been ${parsedAmount > 0 ? 'added to' : 'deducted from'} your wallet by admin.`,
+          parsedAmount > 0 ? 'success' : 'info',
+        ]
+      );
+
+      return { ok: true, newBalance, previousBalance: currentBalance };
+    });
+
+    if (result.error) {
+      return res.status(400).json({ success: false, message: result.error });
+    }
+
+    res.json({
+      success: true,
+      message: `Balance ${parsedAmount > 0 ? 'added' : 'deducted'} successfully`,
+      data: {
+        player_id: targetUser.player_id,
+        full_name: targetUser.full_name,
+        previous_balance: result.previousBalance,
+        adjustment: parsedAmount,
+        new_balance: result.newBalance,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 module.exports = router;

@@ -68,9 +68,11 @@ export default function AdminPage() {
   const [settings, setSettings] = useState([]);
 
   // Modal state
-  const [confirmModal, setConfirmModal] = useState(null); // { type, id, action, label }
-  const [settingEdit, setSettingEdit] = useState(null);   // { key, value }
+  const [confirmModal, setConfirmModal] = useState(null);
+  const [settingEdit, setSettingEdit] = useState(null);
   const [showAddAgent, setShowAddAgent] = useState(false);
+  const [balanceModal, setBalanceModal] = useState(null); // { player_id, full_name, balance }
+  const [balanceForm, setBalanceForm] = useState({ amount: '', note: '' });
   const [agentForm, setAgentForm] = useState({
     full_name: '',
     display_name: '',
@@ -229,8 +231,27 @@ export default function AdminPage() {
     } finally { setProcessing(false); }
   };
 
-  const handleToggleAgentStatus = async (agent) => {
+  const handleBalanceAdjust = async (e) => {
+    e.preventDefault();
+    if (!balanceModal || !balanceForm.amount) return;
     setProcessing(true);
+    try {
+      const res = await api.post(`/admin/players/${balanceModal.player_id}/adjust-balance`, {
+        amount: parseFloat(balanceForm.amount),
+        note: balanceForm.note,
+      });
+      if (res.data.success) {
+        toast.success(`Balance updated for ${balanceModal.full_name}: ${res.data.data.new_balance.toFixed(2)} ETB`);
+        setBalanceModal(null);
+        setBalanceForm({ amount: '', note: '' });
+        loadPlayers();
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to adjust balance');
+    } finally { setProcessing(false); }
+  };
+
+  const handleToggleAgentStatus = async (agent) => {    setProcessing(true);
     try {
       await api.patch(`/admin/agents/${agent.id}/status`, { is_active: !agent.is_active });
       toast.success(agent.is_active ? 'Agent suspended' : 'Agent activated');
@@ -379,7 +400,12 @@ export default function AdminPage() {
                       </td>
                       <td className="table-cell text-center"><StatusBadge status={p.account_status} /></td>
                       <td className="table-cell text-center">
-                        <div className="flex gap-2 justify-center">
+                        <div className="flex gap-2 justify-center flex-wrap">
+                          <button
+                            onClick={() => { setBalanceModal({ player_id: p.player_id, full_name: p.full_name, balance: p.available_balance }); setBalanceForm({ amount: '', note: '' }); }}
+                            className="text-xs bg-gold-900/40 text-gold-400 px-2 py-1 rounded-lg hover:bg-gold-900/70">
+                            💰 Balance
+                          </button>
                           {p.account_status !== 'suspended' && (
                             <button
                               onClick={() => setConfirmModal({ type: 'player', id: p.id, action: 'suspended', label: `Suspend ${p.full_name}?` })}
@@ -742,6 +768,45 @@ export default function AdminPage() {
               </button>
             </div>
           </div>
+        )}
+      </Modal>
+
+      {/* ── Balance Adjustment modal ── */}
+      <Modal isOpen={!!balanceModal} onClose={() => setBalanceModal(null)} title="Adjust Player Balance">
+        {balanceModal && (
+          <form onSubmit={handleBalanceAdjust} className="space-y-5">
+            <div className="bg-navy-900 rounded-xl p-3">
+              <p className="text-xs text-gray-400">Player</p>
+              <p className="text-white font-bold">{balanceModal.full_name}</p>
+              <p className="text-xs text-gray-500">{balanceModal.player_id}</p>
+              <p className="text-xs text-gray-400 mt-1">Current balance: <span className="text-gold-400 font-bold">{parseFloat(balanceModal.balance || 0).toFixed(2)} ETB</span></p>
+            </div>
+            <div>
+              <label className="label">Amount (ETB)</label>
+              <input
+                type="number" step="0.01" placeholder="e.g. 100 to add, -50 to deduct"
+                value={balanceForm.amount}
+                onChange={e => setBalanceForm({ ...balanceForm, amount: e.target.value })}
+                className="input-field" required
+              />
+              <p className="text-xs text-gray-500 mt-1">Use positive to add, negative to deduct (e.g. -100)</p>
+            </div>
+            <div>
+              <label className="label">Reason / Note (optional)</label>
+              <input
+                type="text" placeholder="e.g. Deposit correction, bonus, refund…"
+                value={balanceForm.note}
+                onChange={e => setBalanceForm({ ...balanceForm, note: e.target.value })}
+                className="input-field"
+              />
+            </div>
+            <div className="flex gap-3">
+              <button type="button" onClick={() => setBalanceModal(null)} className="btn-secondary flex-1">Cancel</button>
+              <button type="submit" disabled={processing} className="btn-primary flex-1">
+                {processing ? 'Processing…' : 'Apply Adjustment'}
+              </button>
+            </div>
+          </form>
         )}
       </Modal>
 
