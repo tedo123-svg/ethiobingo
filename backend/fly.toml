@@ -26,4 +26,5 @@ primary_region = 'lhr'
 [[vm]]
   memory = '512mb'
   cpu_kind = 'shared'
-  cpus = 1
+  cpus = 2
+  size = 'shared-cpu-2x'
