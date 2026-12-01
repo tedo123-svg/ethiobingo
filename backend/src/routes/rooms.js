@@ -39,19 +39,19 @@ router.get('/', authenticate, async (req, res, next) => {
 // GET /api/rooms/my-active — get the player's current active/waiting game session (for reload/reconnect)
 router.get('/my-active', authenticate, async (req, res, next) => {
   try {
+    // Get all cards for the player in their active session
     const result = await query(
       `SELECT s.id as session_id, s.room_id, s.status, s.total_players, s.total_prize_pool,
         s.winner_prize, s.called_numbers, s.current_number,
         r.name as room_name, r.entry_fee, r.tier,
         gp.card_number, gp.auto_mark,
-        bc.card_numbers as card
+        bc.card_numbers as card, bc.id as card_id
        FROM game_participants gp
        JOIN game_sessions s ON s.id = gp.session_id
        JOIN bingo_rooms r ON r.id = s.room_id
        JOIN bingo_cards bc ON bc.id = gp.card_id
        WHERE gp.user_id = $1 AND s.status IN ('waiting','starting','active')
-       ORDER BY gp.joined_at DESC
-       LIMIT 1`,
+       ORDER BY gp.joined_at ASC`,
       [req.user.id]
     );
 
@@ -59,7 +59,16 @@ router.get('/my-active', authenticate, async (req, res, next) => {
       return res.json({ success: true, data: null });
     }
 
-    res.json({ success: true, data: result.rows[0] });
+    const firstRow = result.rows[0];
+    const allCards = result.rows.map(r => ({ card: r.card, card_number: r.card_number, card_id: r.card_id }));
+
+    res.json({
+      success: true,
+      data: {
+        ...firstRow,
+        cards: allCards,
+      }
+    });
   } catch (error) {
     next(error);
   }

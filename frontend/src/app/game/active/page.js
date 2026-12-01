@@ -341,14 +341,16 @@ export default function ActiveGamePage() {
 
           {/* Right: Bingo card(s) */}
           <div className="lg:col-span-2">
-            {myCards.length > 1 ? (
+            {(myCards.length > 0 ? myCards : myCard ? [{ card: myCard, card_number: cardNumber }] : []).length > 0 ? (
               <div className="space-y-4">
-                {myCards.map((item, idx) => (
-                  <div key={item.card_number || idx} className="card">
+                {(myCards.length > 0 ? myCards : [{ card: myCard, card_number: cardNumber }]).map((item, idx) => (
+                  <div key={item.card_number ?? idx} className="card">
                     <div className="flex items-center justify-between mb-3">
                       <h2 className="text-lg font-bold text-white">
                         {t('game.yourBingoCard')} <span className="text-gold-400">#{item.card_number}</span>
-                        <span className="ml-2 text-xs bg-navy-700 text-gray-400 px-2 py-0.5 rounded-full">{idx + 1}/{myCards.length}</span>
+                        {myCards.length > 1 && (
+                          <span className="ml-2 text-xs bg-navy-700 text-gray-400 px-2 py-0.5 rounded-full">{idx + 1}/{myCards.length}</span>
+                        )}
                       </h2>
                       <span className="text-xs bg-green-900/40 text-green-400 px-2 py-1 rounded-full">
                         {t('game.centreIsFree')}
@@ -358,6 +360,12 @@ export default function ActiveGamePage() {
                   </div>
                 ))}
               </div>
+            ) : (
+              <div className="card flex items-center justify-center min-h-64">
+                <p className="text-gray-500">{t('game.waitingForCard')}</p>
+              </div>
+            )}
+          </div>
             ) : myCard ? (
               <div className="card">
                 <div className="flex items-center justify-between mb-4">

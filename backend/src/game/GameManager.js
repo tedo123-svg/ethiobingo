@@ -376,34 +376,37 @@ class GameManager {
       const res = await query(
         `SELECT s.id as session_id, s.status, s.total_players, s.total_prize_pool, s.winner_prize,
                 s.called_numbers, r.name as room_name, r.entry_fee,
-                gp.card_number, gp.auto_mark, bc.card_numbers as card
+                gp.card_number, gp.auto_mark, bc.card_numbers as card, bc.id as card_id
          FROM game_participants gp
          JOIN game_sessions s ON s.id = gp.session_id
          JOIN bingo_rooms r ON r.id = s.room_id
          JOIN bingo_cards bc ON bc.id = gp.card_id
-         WHERE gp.session_id = $1 AND gp.user_id = $2 AND s.status IN ('waiting','starting','active')`,
+         WHERE gp.session_id = $1 AND gp.user_id = $2 AND s.status IN ('waiting','starting','active')
+         ORDER BY gp.joined_at ASC`,
         [sessionId, userId]
       );
 
       if (res.rows.length === 0) return;
 
-      const row = res.rows[0];
+      const firstRow = res.rows[0];
+      const allCards = res.rows.map(r => ({ card: r.card, card_number: r.card_number, card_id: r.card_id }));
       socket.join(`session:${sessionId}`);
       const activeMem = this.activeSessions.get(sessionId);
 
       socket.emit('joined_game', {
-        session_id: row.session_id,
-        room_name: row.room_name,
-        entry_fee: row.entry_fee,
-        card: row.card,
-        card_number: row.card_number,
-        called_numbers: activeMem?.session?.called_numbers || row.called_numbers || [],
-        total_players: activeMem?.session?.total_players ?? row.total_players,
-        prize_pool: activeMem?.session?.total_prize_pool ?? row.total_prize_pool,
-        winner_prize: activeMem?.session?.winner_prize ?? row.winner_prize,
-        status: activeMem?.session?.status || row.status,
+        session_id: firstRow.session_id,
+        room_name: firstRow.room_name,
+        entry_fee: firstRow.entry_fee,
+        card: firstRow.card,
+        card_number: firstRow.card_number,
+        cards: allCards,
+        called_numbers: activeMem?.session?.called_numbers || firstRow.called_numbers || [],
+        total_players: activeMem?.session?.total_players ?? firstRow.total_players,
+        prize_pool: activeMem?.session?.total_prize_pool ?? firstRow.total_prize_pool,
+        winner_prize: activeMem?.session?.winner_prize ?? firstRow.winner_prize,
+        status: activeMem?.session?.status || firstRow.status,
         countdown_seconds: activeMem?.remaining || 0,
-        auto_mark: row.auto_mark,
+        auto_mark: firstRow.auto_mark,
         rejoined: true,
       });
     } catch (error) {
