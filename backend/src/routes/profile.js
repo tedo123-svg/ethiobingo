@@ -18,12 +18,18 @@ router.get('/game-history', authenticate, async (req, res, next) => {
 
     const result = await query(
       `SELECT p.id, p.entry_fee_paid, p.is_winner, p.prize_won, p.joined_at,
+        p.card_number,
         s.session_code, s.status, s.total_players, s.total_prize_pool,
         s.started_at, s.ended_at, s.numbers_called_count,
-        r.name as room_name, r.tier
+        s.called_numbers,
+        r.name as room_name, r.tier,
+        bc.card_numbers as card,
+        w.winning_pattern
        FROM game_participants p
        JOIN game_sessions s ON s.id = p.session_id
        JOIN bingo_rooms r ON r.id = s.room_id
+       LEFT JOIN bingo_cards bc ON bc.participant_id = p.id
+       LEFT JOIN winners w ON w.session_id = s.id AND w.user_id = p.user_id
        WHERE p.user_id = $1
        ORDER BY p.joined_at DESC LIMIT $2 OFFSET $3`,
       [req.user.id, limit, offset]

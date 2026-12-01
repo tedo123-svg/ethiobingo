@@ -2,15 +2,85 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { motion } from 'framer-motion';
-import { FaUser, FaGamepad, FaTrophy, FaHistory, FaShieldAlt, FaBan } from 'react-icons/fa';
+import { motion, AnimatePresence } from 'framer-motion';
+import { FaUser, FaGamepad, FaTrophy, FaHistory, FaShieldAlt, FaBan, FaChevronDown, FaChevronUp } from 'react-icons/fa';
 import toast from 'react-hot-toast';
-import { formatDistanceToNow, format } from 'date-fns';
+import { formatDistanceToNow } from 'date-fns';
 import useAuthStore from '../../store/authStore';
 import Navbar from '../../components/layout/Navbar';
 import Modal from '../../components/ui/Modal';
 import api from '../../lib/api';
 import { PageLoader } from '../../components/ui/LoadingSpinner';
+
+// ── Mini card preview ──────────────────────────────────────────────────────
+const COLS = ['B','I','N','G','O'];
+const colBg = { B:'bg-blue-600', I:'bg-purple-600', N:'bg-green-600', G:'bg-amber-500', O:'bg-red-600' };
+
+function getWinCells(card, pattern, calledNumbers) {
+  if (!card || !pattern) return new Set();
+  const called = new Set(calledNumbers || []);
+  const ok = n => n === 0 || called.has(n);
+  const cells = new Set();
+  if (pattern === 'horizontal') {
+    for (let r = 0; r < 5; r++) {
+      if (COLS.every(c => ok(card[c]?.[r]))) { COLS.forEach(c => cells.add(`${c}-${r}`)); break; }
+    }
+  } else if (pattern === 'vertical') {
+    for (const c of COLS) {
+      if (card[c]?.every(ok)) { card[c].forEach((_,r) => cells.add(`${c}-${r}`)); break; }
+    }
+  } else if (pattern === 'diagonal') {
+    if ([0,1,2,3,4].every(i => ok(card[COLS[i]]?.[i]))) {
+      [0,1,2,3,4].forEach(i => cells.add(`${COLS[i]}-${i}`));
+    } else {
+      [0,1,2,3,4].forEach(i => cells.add(`${COLS[4-i]}-${i}`));
+    }
+  } else if (pattern === 'four_corners') {
+    ['B-0','O-0','B-4','O-4'].forEach(c => cells.add(c));
+  } else {
+    COLS.forEach(c => [0,1,2,3,4].forEach(r => cells.add(`${c}-${r}`)));
+  }
+  return cells;
+}
+
+function CardPreview({ card, calledNumbers, pattern, isWinner }) {
+  if (!card) return <p className="text-xs text-gray-600 italic">Card data not available</p>;
+  const called = new Set(calledNumbers || []);
+  const winCells = isWinner ? getWinCells(card, pattern, calledNumbers) : new Set();
+
+  return (
+    <div className="inline-block">
+      <div className="grid grid-cols-5 gap-0.5 mb-0.5">
+        {COLS.map(c => (
+          <div key={c} className={`${colBg[c]} text-white text-[9px] font-black h-5 flex items-center justify-center rounded-sm`}>{c}</div>
+        ))}
+      </div>
+      <div className="grid grid-cols-5 gap-0.5">
+        {Array.from({length:5},(_,r) => COLS.map(c => {
+          const num = card[c]?.[r];
+          const isFree = num === 0;
+          const isWin = winCells.has(`${c}-${r}`);
+          const isCalled = isFree || called.has(num);
+          return (
+            <div key={`${c}-${r}`}
+              className={`w-6 h-6 flex items-center justify-center text-[9px] font-bold rounded-sm
+                ${isFree ? 'bg-green-500 text-white' :
+                  isWin ? 'bg-gold-500 text-navy-950 ring-1 ring-gold-300' :
+                  isCalled ? 'bg-navy-700 text-gray-300' : 'bg-navy-900 text-gray-600'}`}>
+              {isFree ? '★' : num}
+            </div>
+          );
+        }))}
+      </div>
+      {isWinner && pattern && (
+        <p className="text-center text-[9px] text-gold-400 font-bold mt-0.5 capitalize">★ {pattern.replace('_',' ')}</p>
+      )}
+      {!isWinner && (
+        <p className="text-center text-[9px] text-gray-600 mt-0.5">Lost</p>
+      )}
+    </div>
+  );
+}
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -19,6 +89,7 @@ export default function ProfilePage() {
   const [ghPage, setGhPage] = useState(1);
   const [ghPagination, setGhPagination] = useState({});
   const [loading, setLoading] = useState(true);
+  const [expandedRow, setExpandedRow] = useState(null); // game id with expanded card
   const [profileForm, setProfileForm] = useState({ email: '' });
   const [saving, setSaving] = useState(false);
   const [showSelfExclude, setShowSelfExclude] = useState(false);
@@ -189,36 +260,70 @@ export default function ProfilePage() {
                           <th className="table-header text-right">Entry</th>
                           <th className="table-header text-right">Result</th>
                           <th className="table-header text-right hidden sm:table-cell">Date</th>
+                          <th className="table-header text-center">Card</th>
                         </tr>
                       </thead>
                       <tbody>
                         {gameHistory.map((game) => (
-                          <tr key={game.id} className="table-row">
-                            <td className="table-cell">
-                              <div>
-                                <p className="font-medium text-white">{game.room_name}</p>
-                                <span className={`text-xs capitalize tier-badge ${
-                                  game.tier === 'bronze' ? 'badge-bronze' :
-                                  game.tier === 'silver' ? 'badge-silver' :
-                                  game.tier === 'gold' ? 'badge-gold' : 'badge-diamond'
-                                }`}>{game.tier}</span>
-                              </div>
-                            </td>
-                            <td className="table-cell text-center">{game.total_players}</td>
-                            <td className="table-cell text-right text-red-400 font-medium">
-                              -{parseFloat(game.entry_fee_paid).toFixed(2)}
-                            </td>
-                            <td className="table-cell text-right">
-                              {game.is_winner ? (
-                                <span className="text-green-400 font-bold">+{parseFloat(game.prize_won).toFixed(2)} ETB 🏆</span>
-                              ) : (
-                                <span className="text-gray-500">—</span>
+                          <>
+                            <tr key={game.id} className="table-row cursor-pointer hover:bg-navy-700/50"
+                              onClick={() => setExpandedRow(expandedRow === game.id ? null : game.id)}>
+                              <td className="table-cell">
+                                <div>
+                                  <p className="font-medium text-white">{game.room_name}</p>
+                                  <span className={`text-xs capitalize tier-badge ${
+                                    game.tier === 'bronze' ? 'badge-bronze' :
+                                    game.tier === 'silver' ? 'badge-silver' :
+                                    game.tier === 'gold' ? 'badge-gold' : 'badge-diamond'
+                                  }`}>{game.tier}</span>
+                                </div>
+                              </td>
+                              <td className="table-cell text-center">{game.total_players}</td>
+                              <td className="table-cell text-right text-red-400 font-medium">
+                                -{parseFloat(game.entry_fee_paid).toFixed(2)}
+                              </td>
+                              <td className="table-cell text-right">
+                                {game.is_winner ? (
+                                  <span className="text-green-400 font-bold">+{parseFloat(game.prize_won).toFixed(2)} ETB 🏆</span>
+                                ) : (
+                                  <span className="text-gray-500">—</span>
+                                )}
+                              </td>
+                              <td className="table-cell text-right text-gray-500 text-xs hidden sm:table-cell">
+                                {formatDistanceToNow(new Date(game.joined_at), { addSuffix: true })}
+                              </td>
+                              <td className="table-cell text-center">
+                                <button className="text-gray-500 hover:text-gold-400 transition-colors">
+                                  {expandedRow === game.id ? <FaChevronUp size={12} /> : <FaChevronDown size={12} />}
+                                </button>
+                              </td>
+                            </tr>
+                            <AnimatePresence>
+                              {expandedRow === game.id && (
+                                <motion.tr key={`${game.id}-card`}
+                                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                                  <td colSpan={6} className="px-4 py-4 bg-navy-900/50">
+                                    <div className="flex flex-wrap items-start gap-6">
+                                      <CardPreview
+                                        card={game.card}
+                                        calledNumbers={game.called_numbers}
+                                        pattern={game.winning_pattern}
+                                        isWinner={game.is_winner}
+                                      />
+                                      <div className="text-sm space-y-1">
+                                        {game.card_number && <p className="text-gray-400">Card <span className="text-white font-bold">#{game.card_number}</span></p>}
+                                        {game.numbers_called_count > 0 && <p className="text-gray-400">{game.numbers_called_count} numbers called</p>}
+                                        {game.is_winner && game.winning_pattern && (
+                                          <p className="text-gold-400 font-bold capitalize">🏆 Won with {game.winning_pattern.replace('_',' ')}</p>
+                                        )}
+                                        {!game.is_winner && <p className="text-gray-500">Did not win this round</p>}
+                                      </div>
+                                    </div>
+                                  </td>
+                                </motion.tr>
                               )}
-                            </td>
-                            <td className="table-cell text-right text-gray-500 text-xs hidden sm:table-cell">
-                              {formatDistanceToNow(new Date(game.joined_at), { addSuffix: true })}
-                            </td>
-                          </tr>
+                            </AnimatePresence>
+                          </>
                         ))}
                       </tbody>
                     </table>
