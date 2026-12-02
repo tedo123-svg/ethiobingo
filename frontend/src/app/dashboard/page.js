@@ -201,34 +201,57 @@ export default function DashboardPage() {
           </div>
 
           {/* Featured Live Keno Game Card */}
-          <div className="bg-gradient-to-r from-navy-800 via-navy-900 to-navy-800 border border-gold-500/40 rounded-2xl p-5 mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shadow-gold">
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-xl bg-gold-gradient flex items-center justify-center text-navy-950 flex-shrink-0">
-                <FaTh size={22} />
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2 mb-1">
-                  <span className="tier-badge badge-gold">KENO</span>
-                  <span className="flex items-center gap-1 text-xs text-green-400 font-semibold">
-                    <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
-                    LIVE 1-MIN ROUNDS
-                  </span>
-                  {kenoInfo?.currentRound && (
-                    <span className="text-xs text-gray-400 flex items-center gap-1">
-                      <FaClock size={10} /> Round #{kenoInfo.currentRound.round_number}
+          <Link
+            href="/keno"
+            className="group block rounded-2xl overflow-hidden border border-[#2c5243] hover:border-[#49b675] transition-all mb-4 shadow-xl"
+            style={{
+              background:
+                'radial-gradient(ellipse 75% 90% at 50% 15%, rgba(45, 165, 102, 0.42), rgba(10, 19, 21, 0.98) 72%), #0b1416',
+            }}
+          >
+            <div className="p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-5">
+              <div className="flex flex-col sm:flex-row items-center gap-5 text-center sm:text-left">
+                {/* FastKeno 80 Ball emblem matching promo artwork */}
+                <div className="relative flex flex-col items-center justify-center px-4 py-2 rounded-xl bg-[#0b1517]/70 border border-[#24473a] overflow-hidden flex-shrink-0">
+                  <div className="text-xl sm:text-2xl font-black italic tracking-tight leading-none select-none flex items-center">
+                    <span className="bg-gradient-to-b from-white via-gray-200 to-gray-400 bg-clip-text text-transparent">
+                      FAST
                     </span>
-                  )}
+                    <span className="text-[#52c97e] ml-0.5">KENO</span>
+                  </div>
+                  <div className="mt-2 w-12 h-12 rounded-full flex items-center justify-center text-white font-black text-lg relative bg-[radial-gradient(circle_at_30%_28%,#6ee7a0,#15803d_65%,#052e16)] shadow-[0_6px_18px_rgba(73,182,117,0.45)] border border-emerald-300/40">
+                    <span className="absolute top-1.5 left-2.5 w-3 h-1.5 rounded-full bg-white/35 pointer-events-none" />
+                    80
+                  </div>
                 </div>
-                <h3 className="text-xl font-black text-white">Ethio Keno (1–80)</h3>
-                <p className="text-sm text-gray-400">
-                  Pick 1–10 numbers · Stake 10–5,000 ETB · Win up to 10,000x your stake!
-                </p>
+
+                <div>
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-1.5">
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-[#49b675]/20 text-[#6ee7a0] border border-[#49b675]/40">
+                      FASTKENO
+                    </span>
+                    <span className="flex items-center gap-1 text-xs text-[#52c97e] font-semibold">
+                      <span className="w-2 h-2 bg-[#49b675] rounded-full animate-pulse" />
+                      LIVE 1-MIN ROUNDS
+                    </span>
+                    {kenoInfo?.currentRound && (
+                      <span className="text-xs text-gray-400 flex items-center gap-1">
+                        <FaClock size={10} /> Round #{kenoInfo.currentRound.round_number}
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-xl font-black text-white">Keno (1–80)</h3>
+                  <p className="text-sm text-gray-300 mt-0.5">
+                    Pick 1–10 numbers · Stake 10–5,000 ETB · 2-spot 1 hit returns 1x · Win up to 10,000x!
+                  </p>
+                </div>
               </div>
+
+              <span className="px-6 py-2.5 rounded-xl bg-[#49b675] group-hover:bg-[#3ca366] text-white font-black text-sm flex items-center justify-center gap-2 whitespace-nowrap shadow-[0_4px_16px_rgba(73,182,117,0.35)] transition-colors">
+                <FaTh size={14} /> Play Keno <FaArrowRight size={12} />
+              </span>
             </div>
-            <Link href="/keno" className="btn-primary flex items-center justify-center gap-2 py-2.5 px-6 whitespace-nowrap">
-              <FaTh size={14} /> Play Keno <FaArrowRight size={12} />
-            </Link>
-          </div>
+          </Link>
 
           {loading && rooms.length === 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">

@@ -13,7 +13,7 @@ const KENO_ROUND_DURATION_SECONDS = 60; // 1 minute
  */
 const KENO_PAYTABLE = {
   1:  { 1: 3.5 },
-  2:  { 2: 12 },
+  2:  { 1: 1, 2: 12 },
   3:  { 2: 2.5, 3: 40 },
   4:  { 2: 1.5, 3: 8, 4: 80 },
   5:  { 3: 3, 4: 20, 5: 300 },

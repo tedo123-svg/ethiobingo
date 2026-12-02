@@ -5,10 +5,10 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import {
-  FaTh, FaClock, FaCoins, FaRandom, FaTrash,
-  FaTrophy, FaHistory, FaShieldAlt
+  FaPlay, FaHistory, FaCheckCircle, FaChartBar, FaCrown,
+  FaRandom, FaTrash, FaShieldAlt, FaClock, FaCoins
 } from 'react-icons/fa';
-import { formatDistanceToNow } from 'date-fns';
+import { format } from 'date-fns';
 import useAuthStore from '../../store/authStore';
 import { useSocket } from '../../hooks/useSocket';
 import Navbar from '../../components/layout/Navbar';
@@ -17,12 +17,118 @@ import { PageLoader } from '../../components/ui/LoadingSpinner';
 
 const STAKE_PRESETS = [10, 20, 50, 100, 500, 1000];
 const BOARD_NUMBERS = Array.from({ length: 80 }, (_, i) => i + 1);
+const TEN_SLOTS = Array.from({ length: 10 }, (_, i) => i);
 
 function formatCountdown(seconds) {
   const s = Math.max(0, Math.floor(seconds || 0));
   const mins = Math.floor(s / 60);
   const secs = s % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function FastKenoLogo({ size = 'md' }) {
+  const textSize = size === 'lg' ? 'text-3xl sm:text-4xl' : 'text-xl sm:text-2xl';
+  return (
+    <span className={`inline-flex items-center font-black italic tracking-tight select-none ${textSize}`}>
+      <span className="bg-gradient-to-b from-white via-gray-200 to-gray-400 bg-clip-text text-transparent">
+        FAST
+      </span>
+      <span className="text-[#52c97e] ml-0.5">KEN</span>
+      <span className="inline-flex items-center justify-center rounded-full bg-[#52c97e] text-[#0c1718] w-[0.82em] h-[0.82em] ml-0.5 shadow-[0_0_12px_rgba(82,201,126,0.45)]">
+        <FaPlay className="w-[0.42em] h-[0.42em] ml-[0.06em]" />
+      </span>
+    </span>
+  );
+}
+
+function KenoBall({ number, isHit = false, large = false }) {
+  return (
+    <motion.div
+      initial={{ scale: 0.4, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: 'spring', stiffness: 320, damping: 20 }}
+      className={`rounded-full flex items-center justify-center font-black text-white select-none relative ${
+        large ? 'w-14 h-14 text-xl' : 'w-8 h-8 sm:w-9 sm:h-9 text-xs sm:text-sm'
+      } ${
+        isHit
+          ? 'bg-[radial-gradient(circle_at_30%_28%,#4ade80,#15803d_68%,#052e16)] ring-2 ring-emerald-300 shadow-[0_0_18px_rgba(74,222,128,0.65)]'
+          : 'bg-[radial-gradient(circle_at_30%_28%,#475569,#16222f_68%,#070d14)] border border-slate-500/40 shadow-[0_4px_12px_rgba(0,0,0,0.6)]'
+      }`}
+    >
+      <span className="absolute top-1 left-2 w-2 h-1 rounded-full bg-white/30 pointer-events-none" />
+      {number}
+    </motion.div>
+  );
+}
+
+function TicketCard({ ticket, playerLabel, drawnSet, isCurrentRound }) {
+  const nums = ticket.selected_numbers || [];
+  const matchedList = isCurrentRound
+    ? nums.filter((n) => drawnSet.has(n))
+    : (ticket.matched_numbers || []);
+  const matchedSet = new Set(matchedList);
+  const stake = parseFloat(ticket.stake || 0);
+  const payout = parseFloat(ticket.payout || 0);
+  const isWon = ticket.status === 'won' && payout > 0;
+
+  return (
+    <div
+      className={`rounded-xl border p-2.5 transition-colors ${
+        isWon
+          ? 'bg-[#193529]/70 border-[#49b675]/60'
+          : 'bg-[#172225] border-[#26363a]'
+      }`}
+    >
+      <div className="flex items-center justify-between text-[11px] mb-2">
+        <span className="font-semibold text-[#6bd492]">{playerLabel}</span>
+        <span className="text-gray-400 font-mono">
+          {ticket.round_number ? `#${ticket.round_number}` : `${ticket.spots} spots`}
+        </span>
+      </div>
+
+      {/* 10-slot mini number row */}
+      <div className="grid grid-cols-10 gap-1 mb-2">
+        {TEN_SLOTS.map((idx) => {
+          const val = nums[idx];
+          if (val === undefined) {
+            return <div key={idx} className="aspect-square rounded bg-[#10181a] border border-[#1f2d30]" />;
+          }
+          const isHit = matchedSet.has(val);
+          return (
+            <div
+              key={idx}
+              className={`aspect-square rounded flex items-center justify-center text-[10px] font-bold ${
+                isHit
+                  ? 'bg-[#49b675] text-white shadow-[0_0_8px_rgba(73,182,117,0.6)]'
+                  : 'bg-[#2a3a3e] text-gray-200 border border-[#3a4d52]'
+              }`}
+            >
+              {val}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex items-center justify-between text-[11px] pt-1.5 border-t border-[#233236]">
+        <span className="text-gray-300 font-medium">
+          Bet <span className="text-white font-bold">{stake.toLocaleString()}</span>
+        </span>
+        {ticket.status === 'pending' ? (
+          <span className="text-amber-400 font-semibold">
+            {matchedList.length > 0 ? `${matchedList.length} hit${matchedList.length > 1 ? 's' : ''}` : 'Waiting'}
+          </span>
+        ) : isWon ? (
+          <span className="text-[#52c97e] font-black">
+            {payout.toLocaleString()} ({parseFloat(ticket.multiplier || 0)}x)
+          </span>
+        ) : ticket.status === 'refunded' ? (
+          <span className="text-sky-400 font-semibold">Refunded</span>
+        ) : (
+          <span className="text-gray-500 font-medium">0</span>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export default function KenoPage() {
@@ -36,13 +142,20 @@ export default function KenoPage() {
   const [revealedNumbers, setRevealedNumbers] = useState([]);
   const [recentRounds, setRecentRounds] = useState([]);
   const [myTickets, setMyTickets] = useState([]);
+  const [liveTickets, setLiveTickets] = useState([]);
+  const [leaders, setLeaders] = useState([]);
   const [paytable, setPaytable] = useState({});
   const [limits, setLimits] = useState({ minStake: 10, maxStake: 5000, maxSpots: 10, drawCount: 20 });
 
   const [selectedNumbers, setSelectedNumbers] = useState([]);
-  const [quickPickCount, setQuickPickCount] = useState(5);
+  const [quickPickCount, setQuickPickCount] = useState(2);
   const [stake, setStake] = useState('20');
   const [placing, setPlacing] = useState(false);
+
+  // Panel tabs matching screenshot
+  const [leftTab, setLeftTab] = useState('game'); // 'game' | 'history'
+  const [feedTab, setFeedTab] = useState('all'); // 'all' | 'my' | 'paytable'
+  const [rightTab, setRightTab] = useState('results'); // 'results' | 'statistics' | 'leaders'
 
   useEffect(() => { initialize(); }, []);
 
@@ -62,6 +175,8 @@ export default function KenoPage() {
     setRevealedNumbers(data.revealedNumbers || []);
     if (data.recentRounds) setRecentRounds(data.recentRounds);
     if (data.myTickets) setMyTickets(data.myTickets);
+    if (data.liveTickets) setLiveTickets(data.liveTickets);
+    if (data.leaders) setLeaders(data.leaders);
     if (data.paytable) setPaytable(data.paytable);
     if (data.limits) setLimits(data.limits);
   };
@@ -93,6 +208,12 @@ export default function KenoPage() {
     };
     const onRoundStats = (data) => {
       if (data.round) setCurrentRound(data.round);
+      if (data.latestTicket) {
+        setLiveTickets((prev) => [
+          data.latestTicket,
+          ...prev.filter((t) => t.id !== data.latestTicket.id),
+        ].slice(0, 25));
+      }
     };
     const onDrawingStarted = (data) => {
       setRevealedNumbers([]);
@@ -104,7 +225,6 @@ export default function KenoPage() {
         total_tickets: data.totalTickets,
         total_staked: data.totalStaked,
       } : prev);
-      toast(`Keno Round #${data.roundNumber} draw starting!`, { duration: 3000 });
     };
     const onBallDrawn = (data) => {
       setRevealedNumbers(data.drawnNumbers || []);
@@ -124,13 +244,16 @@ export default function KenoPage() {
             completed_at: data.round.completed_at || new Date().toISOString(),
           },
           ...prev.filter((r) => r.id !== data.round.id),
-        ].slice(0, 10));
+        ].slice(0, 20));
+      }
+      if (Array.isArray(data.liveTickets)) {
+        setLiveTickets(data.liveTickets);
       }
     };
     const onTicketsSettled = (data) => {
       refreshBalance(true);
       if (data.totalWon > 0) {
-        toast.success(`🏆 Keno Win! +${parseFloat(data.totalWon).toFixed(2)} ETB on Round #${data.roundNumber}`, { duration: 7000 });
+        toast.success(`Keno Win! +${parseFloat(data.totalWon).toFixed(2)} ETB on Round #${data.roundNumber}`, { duration: 7000 });
       }
       if (Array.isArray(data.tickets)) {
         setMyTickets((prev) => {
@@ -138,9 +261,11 @@ export default function KenoPage() {
           return prev.map((t) => settledMap.has(t.id) ? { ...t, ...settledMap.get(t.id), round_status: 'completed' } : t);
         });
       }
+      loadState();
     };
     const onNewRound = (data) => {
       setRevealedNumbers([]);
+      setLiveTickets([]);
       if (data.round) setCurrentRound(data.round);
       if (typeof data.remainingSeconds === 'number') setRemainingSeconds(data.remainingSeconds);
     };
@@ -171,7 +296,34 @@ export default function KenoPage() {
 
   const isAdmin = user && ['admin', 'superadmin'].includes(user.role);
   const selectedSet = useMemo(() => new Set(selectedNumbers), [selectedNumbers]);
-  const drawnSet = useMemo(() => new Set(revealedNumbers), [revealedNumbers]);
+
+  // Display current drawing numbers, or last completed round's numbers while waiting
+  const displayBalls = useMemo(() => {
+    if (revealedNumbers.length > 0) return revealedNumbers;
+    if (recentRounds[0]?.drawn_numbers?.length) return recentRounds[0].drawn_numbers;
+    return [];
+  }, [revealedNumbers, recentRounds]);
+
+  const drawnSet = useMemo(() => new Set(displayBalls), [displayBalls]);
+
+  // Hot & Cold stats computed from recent completed rounds
+  const { hotNumbers, coldNumbers, hotSet, coldSet } = useMemo(() => {
+    const counts = new Map(BOARD_NUMBERS.map((n) => [n, 0]));
+    for (const r of recentRounds) {
+      for (const n of (r.drawn_numbers || [])) {
+        counts.set(n, (counts.get(n) || 0) + 1);
+      }
+    }
+    const sortedDesc = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    const hot = sortedDesc.slice(0, 10);
+    const cold = [...counts.entries()].sort((a, b) => a[1] - b[1] || a[0] - b[0]).slice(0, 10);
+    return {
+      hotNumbers: hot,
+      coldNumbers: cold,
+      hotSet: new Set(hot.slice(0, 6).map(([n]) => n)),
+      coldSet: new Set(cold.slice(0, 6).map(([n]) => n)),
+    };
+  }, [recentRounds]);
 
   const toggleNumber = (num) => {
     if (selectedSet.has(num)) {
@@ -240,402 +392,645 @@ export default function KenoPage() {
   };
 
   if (!isInitialized || !user) return <PageLoader />;
+  if (loading) return <><Navbar /><PageLoader /></>;
 
   const spots = selectedNumbers.length;
   const activePaytable = spots > 0 ? (paytable[spots] || {}) : {};
   const numericStake = Number.isFinite(parseFloat(stake)) ? Math.max(0, parseFloat(stake)) : 0;
   const maxMultiplier = Object.values(activePaytable).reduce((max, m) => Math.max(max, m), 0);
-  const currentRoundTickets = myTickets.filter((t) => t.round_id === currentRound?.id);
+  const isDrawing = currentRound?.status === 'drawing';
+  const latestBall = isDrawing && revealedNumbers.length > 0 ? revealedNumbers[revealedNumbers.length - 1] : null;
+  const trailBalls = isDrawing && revealedNumbers.length > 0 ? revealedNumbers.slice(0, -1) : displayBalls;
 
   return (
-    <div className="min-h-screen">
+    <div
+      className="min-h-screen text-gray-100"
+      style={{
+        background:
+          'radial-gradient(ellipse 80% 45% at 50% 0%, rgba(44, 150, 96, 0.34), rgba(11, 20, 22, 0.98) 65%), #0b1416',
+      }}
+    >
       <Navbar />
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
 
+      <main className="max-w-[1440px] mx-auto px-3 sm:px-5 py-4">
         {isAdmin && (
-          <div className="mb-6 bg-red-950/40 border border-red-800/50 rounded-2xl p-4 flex items-center gap-3">
-            <FaShieldAlt className="text-red-400 flex-shrink-0" size={20} />
-            <p className="text-red-300 text-sm">
-              Administrators cannot place Keno bets. Use the <Link href="/admin" className="text-gold-400 hover:underline">Admin Dashboard</Link> to manage the platform.
+          <div className="mb-4 bg-red-950/50 border border-red-700/50 rounded-xl p-3 flex items-center gap-3">
+            <FaShieldAlt className="text-red-400 flex-shrink-0" size={18} />
+            <p className="text-red-200 text-xs sm:text-sm">
+              Administrators cannot place Keno bets. Use the{' '}
+              <Link href="/admin" className="text-[#52c97e] hover:underline font-bold">Admin Dashboard</Link> to manage the platform.
             </p>
           </div>
         )}
 
-        {/* Top Live Round Header */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-br from-navy-800 to-navy-900 border border-gold-500/40 rounded-2xl p-5 mb-6 shadow-gold"
-        >
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div>
-              <div className="flex flex-wrap items-center gap-2 mb-1">
-                <span className="inline-flex items-center gap-1.5 bg-gold-500/15 border border-gold-500/30 rounded-full px-3 py-0.5 text-xs font-bold text-gold-400">
-                  <FaTh size={11} /> ETHIO KENO · 1–80
-                </span>
-                {currentRound?.status === 'betting' && (
-                  <span className="inline-flex items-center gap-1.5 bg-green-500/15 border border-green-500/30 rounded-full px-3 py-0.5 text-xs font-bold text-green-400">
-                    <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse" /> BETTING OPEN
-                  </span>
-                )}
-                {currentRound?.status === 'drawing' && (
-                  <span className="inline-flex items-center gap-1.5 bg-yellow-500/15 border border-yellow-500/30 rounded-full px-3 py-0.5 text-xs font-bold text-yellow-400">
-                    <span className="w-2 h-2 bg-yellow-400 rounded-full animate-ping" /> DRAWING {revealedNumbers.length}/20
-                  </span>
-                )}
-                {currentRound?.status === 'completed' && (
-                  <span className="inline-flex items-center gap-1.5 bg-blue-500/15 border border-blue-500/30 rounded-full px-3 py-0.5 text-xs font-bold text-blue-300">
-                    ROUND COMPLETE · NEXT STARTING
-                  </span>
-                )}
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-black text-white">
-                Keno Round #{currentRound?.round_number || '—'}
-              </h1>
-              <p className="text-xs sm:text-sm text-gray-400 mt-0.5">
-                Pick 1–{limits.maxSpots} numbers · 20 balls drawn every 1 minute · Stake {limits.minStake}–{limits.maxStake} ETB
-              </p>
-            </div>
+        {/* 3-Column FastKeno Arena */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
 
-            <div className="flex items-center gap-4 flex-wrap">
-              <div className="bg-navy-950/80 border border-navy-700 rounded-xl px-4 py-2.5 text-center min-w-[115px]">
-                <p className="text-[11px] text-gray-400 flex items-center justify-center gap-1">
-                  <FaClock size={10} /> {currentRound?.status === 'betting' ? 'Draw In' : 'Draw Status'}
-                </p>
-                <p className="text-2xl font-black font-mono text-gold-400">
-                  {currentRound?.status === 'betting'
-                    ? formatCountdown(remainingSeconds)
-                    : currentRound?.status === 'drawing'
-                      ? `${revealedNumbers.length}/20`
-                      : '00:00'}
-                </p>
-              </div>
-              <div className="bg-navy-950/80 border border-navy-700 rounded-xl px-4 py-2.5 text-center">
-                <p className="text-[11px] text-gray-400">Round Tickets</p>
-                <p className="text-xl font-black text-white">{currentRound?.total_tickets || 0}</p>
-              </div>
-              <div className="bg-navy-950/80 border border-navy-700 rounded-xl px-4 py-2.5 text-center">
-                <p className="text-[11px] text-gray-400">Round Pool</p>
-                <p className="text-xl font-black text-green-400">{parseFloat(currentRound?.total_staked || 0).toFixed(0)} ETB</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Live Drawn Balls Strip */}
-          {revealedNumbers.length > 0 && (
-            <div className="mt-4 pt-4 border-t border-navy-700">
-              <p className="text-xs font-semibold text-gray-400 mb-2">
-                Drawn Numbers ({revealedNumbers.length} / 20)
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {revealedNumbers.map((num) => {
-                  const isHit = selectedSet.has(num);
-                  return (
-                    <motion.span
-                      key={num}
-                      initial={{ scale: 0.5, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black ${
-                        isHit
-                          ? 'bg-green-500 text-navy-950 ring-2 ring-gold-400'
-                          : 'bg-gold-gradient text-navy-950'
-                      }`}
-                    >
-                      {num}
-                    </motion.span>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </motion.div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-          {/* 1-80 Number Board */}
-          <div className="lg:col-span-2 card">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <div>
-                <h2 className="text-lg font-bold text-white">Select 1–{limits.maxSpots} Numbers</h2>
-                <p className="text-xs text-gray-400">
-                  Selected: <span className="text-gold-400 font-bold">{spots} / {limits.maxSpots}</span>
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={quickPickCount}
-                  onChange={(e) => setQuickPickCount(Number(e.target.value))}
-                  className="bg-navy-900 border border-navy-600 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                  aria-label="Quick pick count"
-                >
-                  {Array.from({ length: limits.maxSpots }, (_, i) => i + 1).map((n) => (
-                    <option key={n} value={n}>{n} {n === 1 ? 'Spot' : 'Spots'}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={handleQuickPick}
-                  className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5"
-                >
-                  <FaRandom size={11} /> Quick Pick
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedNumbers([])}
-                  disabled={spots === 0}
-                  className="bg-navy-900 hover:bg-navy-700 border border-navy-600 text-gray-300 text-xs py-1.5 px-3 rounded-xl flex items-center gap-1.5 disabled:opacity-40"
-                >
-                  <FaTrash size={10} /> Clear
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-8 sm:grid-cols-10 gap-1.5 sm:gap-2">
-              {BOARD_NUMBERS.map((num) => {
-                const isSelected = selectedSet.has(num);
-                const isDrawn = drawnSet.has(num);
-                const isMatch = isSelected && isDrawn;
-
-                let tileClass = 'bg-navy-900 border-navy-700 text-gray-300 hover:border-gold-500/60 hover:text-white';
-                if (isMatch) {
-                  tileClass = 'bg-green-500 border-green-300 text-navy-950 font-black ring-2 ring-gold-400 scale-105';
-                } else if (isDrawn) {
-                  tileClass = 'bg-gold-500/25 border-gold-400 text-gold-300 font-bold';
-                } else if (isSelected) {
-                  tileClass = 'bg-gold-gradient border-gold-300 text-navy-950 font-black shadow-gold';
-                }
-
-                return (
-                  <button
-                    key={num}
-                    type="button"
-                    onClick={() => toggleNumber(num)}
-                    className={`aspect-square rounded-lg sm:rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-center transition-all ${tileClass}`}
-                  >
-                    {num}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap gap-4 mt-4 pt-3 border-t border-navy-700 text-xs text-gray-400">
-              <span className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded bg-gold-gradient inline-block" /> Selected
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded bg-gold-500/25 border border-gold-400 inline-block" /> Drawn
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded bg-green-500 ring-1 ring-gold-400 inline-block" /> Matched
-              </span>
-            </div>
-          </div>
-
-          {/* Bet Slip & Paytable */}
-          <div className="space-y-4">
-            <div className="card border border-gold-500/30">
-              <h2 className="text-lg font-bold text-white mb-3 flex items-center gap-2">
-                <FaCoins className="text-gold-400" size={16} /> Your Ticket
-              </h2>
-
-              <div className="mb-4">
-                <p className="text-xs text-gray-400 mb-2">Picked Numbers ({spots}/{limits.maxSpots})</p>
-                {spots === 0 ? (
-                  <p className="text-xs text-gray-500 bg-navy-900 rounded-xl p-3 text-center">
-                    Tap numbers on the board or use Quick Pick
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5 bg-navy-900 rounded-xl p-3">
-                    {selectedNumbers.map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => toggleNumber(n)}
-                        title="Click to remove"
-                        className="px-2.5 py-1 rounded-lg bg-gold-gradient text-navy-950 font-black text-xs"
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="mb-4">
-                <label className="label">Stake ({limits.minStake} – {limits.maxStake} ETB)</label>
-                <input
-                  type="number"
-                  min={limits.minStake}
-                  max={limits.maxStake}
-                  value={stake}
-                  onChange={(e) => setStake(e.target.value)}
-                  className="input-field mb-2"
-                />
-                <div className="grid grid-cols-3 gap-1.5">
-                  {STAKE_PRESETS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setStake(String(preset))}
-                      className={`py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-                        Number(stake) === preset
-                          ? 'bg-gold-500/20 border-gold-400 text-gold-300'
-                          : 'bg-navy-900 border-navy-700 text-gray-300 hover:border-navy-500'
-                      }`}
-                    >
-                      {preset} ETB
-                    </button>
-                  ))}
+          {/* ═════════ LEFT PANEL: Balance, Bet Slip, Live Feed / History ═════════ */}
+          <section className="lg:col-span-3 bg-[#121c1e]/95 border border-[#243438] rounded-2xl overflow-hidden shadow-xl order-2 lg:order-1">
+            {/* Balance & Draw ID bar */}
+            <div className="p-3 bg-[#152124] border-b border-[#223236] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="px-2.5 py-1 rounded-lg bg-[#0d1517] border border-amber-400/40 text-amber-300 font-bold text-xs">
+                  {parseFloat(balance || 0).toFixed(2)} <span className="text-[10px] text-amber-400/80">ETB</span>
                 </div>
+                <Link
+                  href="/wallet#deposit"
+                  className="px-2.5 py-1 rounded-lg bg-[#49b675] hover:bg-[#3aa466] text-white font-bold text-[11px] transition-colors"
+                >
+                  Deposit
+                </Link>
               </div>
-
-              <div className="bg-navy-900 rounded-xl p-3 mb-4 space-y-1 text-xs">
-                <div className="flex justify-between text-gray-400">
-                  <span>Your Balance</span>
-                  <span className="text-gold-400 font-bold">{parseFloat(balance || 0).toFixed(2)} ETB</span>
-                </div>
-                <div className="flex justify-between text-gray-400">
-                  <span>Max Potential Win</span>
-                  <span className="text-green-400 font-bold">
-                    {spots > 0 ? `${(numericStake * maxMultiplier).toFixed(2)} ETB (${maxMultiplier}x)` : '—'}
-                  </span>
-                </div>
+              <div className="flex items-center gap-1.5 text-xs text-gray-300 font-mono">
+                <span>ID: {currentRound?.round_number || '—'}</span>
+                <FaCheckCircle className="text-[#49b675]" size={13} />
               </div>
+            </div>
 
+            {/* GAME | HISTORY toggle */}
+            <div className="grid grid-cols-2 border-b border-[#223236] text-xs font-bold">
               <button
                 type="button"
-                disabled={placing || isAdmin || currentRound?.status !== 'betting' || spots === 0}
-                onClick={handlePlaceBet}
-                className="btn-primary w-full py-3 disabled:opacity-50"
+                onClick={() => setLeftTab('game')}
+                className={`py-2.5 flex items-center justify-center gap-1.5 transition-colors border-b-2 ${
+                  leftTab === 'game'
+                    ? 'text-white border-[#49b675] bg-[#172528]'
+                    : 'text-gray-400 border-transparent hover:text-gray-200'
+                }`}
               >
-                {currentRound?.status !== 'betting'
-                  ? 'Drawing in Progress…'
-                  : placing
-                    ? 'Placing Ticket…'
-                    : `Place Bet · ${numericStake.toFixed(0)} ETB`}
+                <FaPlay size={10} className="text-[#49b675]" /> GAME
               </button>
-
-              {parseFloat(balance || 0) < numericStake && (
-                <p className="text-xs text-yellow-400 text-center mt-2">
-                  Low balance? <Link href="/wallet" className="underline font-semibold">Deposit via TeleBirr →</Link>
-                </p>
-              )}
+              <button
+                type="button"
+                onClick={() => setLeftTab('history')}
+                className={`py-2.5 flex items-center justify-center gap-1.5 transition-colors border-b-2 ${
+                  leftTab === 'history'
+                    ? 'text-white border-[#49b675] bg-[#172528]'
+                    : 'text-gray-400 border-transparent hover:text-gray-200'
+                }`}
+              >
+                <FaHistory size={11} /> HISTORY
+              </button>
             </div>
 
-            {/* Paytable */}
-            <div className="card">
-              <h3 className="font-bold text-white text-sm mb-2 flex items-center gap-2">
-                <FaTrophy className="text-gold-400" size={14} />
-                Paytable {spots > 0 ? `(${spots} ${spots === 1 ? 'Spot' : 'Spots'})` : ''}
-              </h3>
-              {spots === 0 ? (
-                <p className="text-xs text-gray-500">Select numbers to preview multipliers and payouts.</p>
-              ) : (
-                <div className="space-y-1.5">
-                  {Object.entries(activePaytable).map(([matches, mult]) => (
-                    <div key={matches} className="flex items-center justify-between text-xs py-1 border-b border-navy-700 last:border-0">
-                      <span className="text-gray-300">{matches} {Number(matches) === 1 ? 'Match' : 'Matches'}</span>
-                      <span className="text-gold-400 font-bold">{mult}x</span>
-                      <span className="text-green-400 font-bold">{(numericStake * mult).toFixed(2)} ETB</span>
+            {leftTab === 'game' ? (
+              <div className="p-3 space-y-3">
+                {/* Bet Slip Card */}
+                <div className="bg-[#172326] border border-[#283a3e] rounded-xl p-3 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <FaCoins className="text-[#52c97e]" size={12} /> Place Ticket ({spots}/{limits.maxSpots})
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={quickPickCount}
+                        onChange={(e) => setQuickPickCount(Number(e.target.value))}
+                        className="bg-[#0e1618] border border-[#2a3c40] rounded-md px-1.5 py-1 text-[11px] text-gray-200"
+                        aria-label="Quick pick spots"
+                      >
+                        {TEN_SLOTS.map((i) => (
+                          <option key={i + 1} value={i + 1}>{i + 1}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleQuickPick}
+                        className="bg-[#213337] hover:bg-[#2a4247] text-[#6ee7a0] text-[11px] font-bold px-2 py-1 rounded-md flex items-center gap-1"
+                      >
+                        <FaRandom size={10} /> Pick
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedNumbers([])}
+                        disabled={spots === 0}
+                        className="bg-[#1b272a] hover:bg-[#253538] text-gray-300 text-[11px] px-2 py-1 rounded-md disabled:opacity-40"
+                        title="Clear numbers"
+                      >
+                        <FaTrash size={10} />
+                      </button>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+                  </div>
 
-        {/* Active Round Tickets + Ticket History & Recent Draws */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="card">
-            <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-              <FaHistory className="text-gray-400" size={16} /> My Keno Tickets
-              {currentRoundTickets.length > 0 && (
-                <span className="text-xs bg-gold-500/20 text-gold-400 px-2 py-0.5 rounded-full">
-                  {currentRoundTickets.length} active this round
-                </span>
-              )}
-            </h2>
-            {myTickets.length === 0 ? (
-              <p className="text-sm text-gray-500 text-center py-6">No Keno tickets yet.</p>
-            ) : (
-              <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
-                {myTickets.map((t) => {
-                  const isCurrent = t.round_id === currentRound?.id;
-                  const liveMatched = isCurrent
-                    ? (t.selected_numbers || []).filter((n) => drawnSet.has(n))
-                    : (t.matched_numbers || []);
-                  return (
-                    <div key={t.id} className="bg-navy-900 border border-navy-700 rounded-xl p-3">
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="text-xs font-bold text-white">
-                          Round #{t.round_number} · {t.spots} Spots · {parseFloat(t.stake).toFixed(0)} ETB
-                        </span>
-                        <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-                          t.status === 'won'
-                            ? 'bg-green-500/20 text-green-400'
-                            : t.status === 'lost'
-                              ? 'bg-gray-700/60 text-gray-400'
-                              : t.status === 'refunded'
-                                ? 'bg-blue-500/20 text-blue-300'
-                                : 'bg-yellow-500/20 text-yellow-300'
-                        }`}>
-                          {t.status === 'won'
-                            ? `+${parseFloat(t.payout).toFixed(2)} ETB (${t.multiplier}x)`
-                            : t.status === 'pending'
-                              ? `Pending (${liveMatched.length} hits)`
-                              : t.status.toUpperCase()}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {(t.selected_numbers || []).map((n) => {
-                          const hit = liveMatched.includes(n);
-                          return (
-                            <span
-                              key={n}
-                              className={`px-2 py-0.5 rounded text-xs font-bold ${
-                                hit ? 'bg-green-500 text-navy-950' : 'bg-navy-800 text-gray-300'
-                              }`}
-                            >
-                              {n}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                  {/* 10-slot visual selection bar */}
+                  <div className="grid grid-cols-10 gap-1">
+                    {TEN_SLOTS.map((idx) => {
+                      const val = selectedNumbers[idx];
+                      if (val === undefined) {
+                        return <div key={idx} className="aspect-square rounded bg-[#0e1618] border border-[#223135]" />;
+                      }
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => toggleNumber(val)}
+                          title="Click to remove"
+                          className="aspect-square rounded bg-[#49b675] hover:bg-[#3ea267] text-white font-black text-[11px] flex items-center justify-center shadow-[0_0_8px_rgba(73,182,117,0.4)]"
+                        >
+                          {val}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-          <div className="card">
-            <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-              <FaTrophy className="text-gold-400" size={16} /> Recent Draws
-            </h2>
-            {recentRounds.length === 0 ? (
-              <p className="text-sm text-gray-500 text-center py-6">First draw results will appear here.</p>
-            ) : (
-              <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
-                {recentRounds.map((r) => (
-                  <div key={r.id} className="bg-navy-900 border border-navy-700 rounded-xl p-3">
-                    <div className="flex items-center justify-between text-xs mb-2">
-                      <span className="font-bold text-white">Round #{r.round_number}</span>
-                      <span className="text-gray-500">
-                        {r.completed_at ? formatDistanceToNow(new Date(r.completed_at), { addSuffix: true }) : ''}
+                  {/* Stake input & presets */}
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-gray-400 mb-1">
+                      <span>Stake ({limits.minStake}–{limits.maxStake} ETB)</span>
+                      <span className="text-[#52c97e] font-bold">
+                        {spots > 0 ? `Max ${(numericStake * maxMultiplier).toLocaleString()} ETB` : 'Pick numbers'}
                       </span>
                     </div>
-                    <div className="flex flex-wrap gap-1">
-                      {(r.drawn_numbers || []).map((n) => (
-                        <span key={n} className="w-6 h-6 rounded-full bg-gold-500/20 border border-gold-500/30 text-gold-300 text-[11px] font-bold flex items-center justify-center">
-                          {n}
-                        </span>
+                    <input
+                      type="number"
+                      min={limits.minStake}
+                      max={limits.maxStake}
+                      value={stake}
+                      onChange={(e) => setStake(e.target.value)}
+                      className="w-full bg-[#0e1618] border border-[#2a3c40] focus:border-[#49b675] rounded-lg px-3 py-2 text-sm font-bold text-white outline-none mb-2"
+                    />
+                    <div className="grid grid-cols-6 gap-1">
+                      {STAKE_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setStake(String(preset))}
+                          className={`py-1 rounded text-[11px] font-bold border transition-colors ${
+                            Number(stake) === preset
+                              ? 'bg-[#49b675]/25 border-[#49b675] text-[#6ee7a0]'
+                              : 'bg-[#0e1618] border-[#253438] text-gray-300 hover:border-[#3c555b]'
+                          }`}
+                        >
+                          {preset}
+                        </button>
                       ))}
                     </div>
                   </div>
-                ))}
+
+                  {/* Live Payout Preview for selected spots */}
+                  {spots > 0 && (
+                    <div className="bg-[#0e1618] border border-[#223135] rounded-lg p-2">
+                      <p className="text-[10px] uppercase tracking-wider text-gray-400 mb-1">
+                        Payout Multipliers ({spots} {spots === 1 ? 'Spot' : 'Spots'})
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {Object.entries(activePaytable).map(([m, mult]) => (
+                          <span
+                            key={m}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#18272a] border border-[#2a3f43] text-[11px]"
+                          >
+                            <span className="text-gray-300">{m} hit{Number(m) > 1 ? 's' : ''}:</span>
+                            <span className="text-[#52c97e] font-black">{mult}x</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={placing || isAdmin || currentRound?.status !== 'betting' || spots === 0}
+                    onClick={handlePlaceBet}
+                    className="w-full py-2.5 rounded-xl bg-[#49b675] hover:bg-[#3ca366] text-white font-black text-sm shadow-[0_4px_16px_rgba(73,182,117,0.35)] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {currentRound?.status !== 'betting'
+                      ? 'Drawing in Progress…'
+                      : placing
+                        ? 'Placing Ticket…'
+                        : `Place Bet · ${numericStake.toFixed(0)} ETB`}
+                  </button>
+                </div>
+
+                {/* Sub-tabs: All | My Tickets | Paytable */}
+                <div className="flex items-center justify-between text-xs border-b border-[#223236] pb-2">
+                  <button
+                    type="button"
+                    onClick={() => setFeedTab('all')}
+                    className={`font-bold transition-colors ${feedTab === 'all' ? 'text-white' : 'text-gray-500 hover:text-gray-300'}`}
+                  >
+                    All <span className="text-[#52c97e] ml-0.5">{currentRound?.total_tickets || liveTickets.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFeedTab('my')}
+                    className={`font-bold transition-colors ${feedTab === 'my' ? 'text-white' : 'text-gray-500 hover:text-gray-300'}`}
+                  >
+                    My Tickets <span className="text-[#52c97e] ml-0.5">{myTickets.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFeedTab('paytable')}
+                    className={`font-bold transition-colors ${feedTab === 'paytable' ? 'text-white' : 'text-gray-500 hover:text-gray-300'}`}
+                  >
+                    Paytable
+                  </button>
+                </div>
+
+                {/* Feed content */}
+                <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                  {feedTab === 'all' && (
+                    liveTickets.length === 0 ? (
+                      <p className="text-xs text-gray-500 text-center py-6">No tickets placed in this round yet.</p>
+                    ) : (
+                      liveTickets.map((t) => (
+                        <TicketCard
+                          key={t.id}
+                          ticket={t}
+                          playerLabel={t.player_label}
+                          drawnSet={drawnSet}
+                          isCurrentRound={t.round_id === currentRound?.id}
+                        />
+                      ))
+                    )
+                  )}
+
+                  {feedTab === 'my' && (
+                    myTickets.length === 0 ? (
+                      <p className="text-xs text-gray-500 text-center py-6">You have no Keno tickets yet.</p>
+                    ) : (
+                      myTickets.slice(0, 12).map((t) => (
+                        <TicketCard
+                          key={t.id}
+                          ticket={t}
+                          playerLabel={user.player_id}
+                          drawnSet={drawnSet}
+                          isCurrentRound={t.round_id === currentRound?.id}
+                        />
+                      ))
+                    )
+                  )}
+
+                  {feedTab === 'paytable' && (
+                    <div className="space-y-1.5">
+                      {Object.entries(paytable).map(([sp, map]) => (
+                        <div key={sp} className="bg-[#172225] border border-[#243438] rounded-lg p-2">
+                          <p className="text-[11px] font-bold text-white mb-1">{sp} {Number(sp) === 1 ? 'Spot' : 'Spots'}</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {Object.entries(map).map(([hit, mult]) => (
+                              <span key={hit} className="text-[10px] bg-[#0e1618] border border-[#233236] rounded px-1.5 py-0.5 text-gray-300">
+                                {hit}→<span className="text-[#52c97e] font-bold">{mult}x</span>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              /* HISTORY tab */
+              <div className="p-3 space-y-2 max-h-[640px] overflow-y-auto">
+                {myTickets.length === 0 ? (
+                  <p className="text-xs text-gray-500 text-center py-10">No ticket history yet.</p>
+                ) : (
+                  myTickets.map((t) => (
+                    <TicketCard
+                      key={t.id}
+                      ticket={t}
+                      playerLabel={`Round #${t.round_number}`}
+                      drawnSet={new Set(t.drawn_numbers || [])}
+                      isCurrentRound={false}
+                    />
+                  ))
+                )}
               </div>
             )}
-          </div>
+          </section>
+
+          {/* ═════════ CENTER PANEL: FastKeno Stage + 1–80 Board ═════════ */}
+          <section className="lg:col-span-6 bg-[#121c1e]/95 border border-[#243438] rounded-2xl overflow-hidden shadow-xl order-1 lg:order-2">
+            {/* Top Draw Stage with Emerald Sonar Rings */}
+            <div
+              className="relative px-4 pt-4 pb-5 border-b border-[#223236] overflow-hidden"
+              style={{
+                background:
+                  'radial-gradient(circle at 50% 45%, rgba(73, 182, 117, 0.24), rgba(15, 25, 28, 0.96) 72%)',
+              }}
+            >
+              {/* Concentric sonar rings */}
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-25">
+                <div className="w-36 h-36 rounded-full border border-emerald-400/40" />
+                <div className="w-56 h-56 rounded-full border border-emerald-400/25 absolute" />
+                <div className="w-72 h-72 rounded-full border border-emerald-400/15 absolute" />
+              </div>
+
+              {/* Logo + Counter Row */}
+              <div className="relative z-10 flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2 text-xs">
+                  {currentRound?.status === 'betting' ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0d1719]/80 border border-emerald-500/40 text-[#6ee7a0] font-bold">
+                      <span className="w-2 h-2 rounded-full bg-[#49b675] animate-pulse" />
+                      BETTING · {formatCountdown(remainingSeconds)}
+                    </span>
+                  ) : currentRound?.status === 'drawing' ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0d1719]/80 border border-amber-400/40 text-amber-300 font-bold">
+                      <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+                      DRAWING
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0d1719]/80 border border-sky-400/40 text-sky-300 font-bold">
+                      ROUND COMPLETE
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-center">
+                  <FastKenoLogo size="md" />
+                </div>
+
+                <div className="text-right font-mono font-black text-xl sm:text-2xl text-white tracking-wider">
+                  {isDrawing
+                    ? `${String(revealedNumbers.length).padStart(2, '0')} / 20`
+                    : currentRound?.status === 'betting'
+                      ? <span className="text-[#52c97e] flex items-center gap-1 text-lg sm:text-xl"><FaClock size={14} /> {formatCountdown(remainingSeconds)}</span>
+                      : '20 / 20'}
+                </div>
+              </div>
+
+              {/* Drawn Balls Stage (2 rows of 10, plus large center ball when drawing) */}
+              <div className="relative z-10 min-h-[96px] flex flex-col items-center justify-center gap-3">
+                {latestBall !== null && (
+                  <div className="flex items-center justify-center">
+                    <KenoBall number={latestBall} isHit={selectedSet.has(latestBall)} large />
+                  </div>
+                )}
+
+                {trailBalls.length > 0 ? (
+                  <div className="grid grid-cols-10 gap-1.5 sm:gap-2">
+                    {trailBalls.map((num) => (
+                      <KenoBall key={num} number={num} isHit={selectedSet.has(num)} />
+                    ))}
+                  </div>
+                ) : (
+                  latestBall === null && (
+                    <p className="text-xs text-gray-400 py-4">
+                      Pick 1–{limits.maxSpots} numbers below · 20 balls drawn every minute
+                    </p>
+                  )
+                )}
+              </div>
+            </div>
+
+            {/* 1–80 Number Board (10 columns × 8 rows) */}
+            <div className="p-3 sm:p-4 bg-[#111a1c]">
+              <div className="grid grid-cols-10 gap-1">
+                {BOARD_NUMBERS.map((num) => {
+                  const isSelected = selectedSet.has(num);
+                  const isDrawn = drawnSet.has(num);
+                  const isMatch = isSelected && isDrawn;
+                  const isHot = hotSet.has(num);
+                  const isCold = coldSet.has(num);
+
+                  let cellClasses = 'bg-[#1b2629] border-[#263438] text-gray-200 hover:bg-[#233236] hover:border-[#49b675]/60';
+                  if (isMatch) {
+                    cellClasses = 'bg-[#34d399] border-white text-[#062217] font-black shadow-[0_0_16px_rgba(52,211,153,0.65)] z-10';
+                  } else if (isSelected) {
+                    cellClasses = 'bg-[#49b675] border-[#6ee7a0] text-white font-black shadow-[0_0_12px_rgba(73,182,117,0.45)]';
+                  } else if (isDrawn) {
+                    cellClasses = 'bg-[#3e8e60] border-[#5cc98a] text-white font-bold';
+                  }
+
+                  return (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => toggleNumber(num)}
+                      className={`relative aspect-square rounded-md border text-sm sm:text-base font-bold flex items-center justify-center transition-all ${cellClasses}`}
+                    >
+                      {(isHot || isCold) && !isSelected && !isDrawn && (
+                        <span
+                          className={`absolute top-1 left-1 w-1.5 h-1.5 rounded-full ${
+                            isHot ? 'bg-red-400' : 'bg-sky-400'
+                          }`}
+                        />
+                      )}
+                      {num}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Legend */}
+              <div className="flex flex-wrap items-center justify-between gap-3 mt-3 pt-2.5 border-t border-[#1e2c2f] text-[11px] text-gray-400">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded bg-[#49b675] inline-block" /> Selected
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded bg-[#3e8e60] inline-block" /> Drawn
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded bg-[#34d399] ring-1 ring-white inline-block" /> Matched
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-red-400 inline-block" /> Hot
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-sky-400 inline-block" /> Cold
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* ═════════ RIGHT PANEL: RESULTS | STATISTICS | LEADERS ═════════ */}
+          <section className="lg:col-span-3 bg-[#121c1e]/95 border border-[#243438] rounded-2xl overflow-hidden shadow-xl order-3">
+            {/* Right Panel Tabs */}
+            <div className="grid grid-cols-3 border-b border-[#223236] text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setRightTab('results')}
+                className={`py-3 flex items-center justify-center gap-1 border-b-2 transition-colors ${
+                  rightTab === 'results'
+                    ? 'text-white border-[#49b675] bg-[#172528]'
+                    : 'text-gray-400 border-transparent hover:text-gray-200'
+                }`}
+              >
+                <FaCheckCircle size={11} className="text-[#49b675]" /> RESULTS
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab('statistics')}
+                className={`py-3 flex items-center justify-center gap-1 border-b-2 transition-colors ${
+                  rightTab === 'statistics'
+                    ? 'text-white border-[#49b675] bg-[#172528]'
+                    : 'text-gray-400 border-transparent hover:text-gray-200'
+                }`}
+              >
+                <FaChartBar size={11} /> STATISTICS
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab('leaders')}
+                className={`py-3 flex items-center justify-center gap-1 border-b-2 transition-colors ${
+                  rightTab === 'leaders'
+                    ? 'text-white border-[#49b675] bg-[#172528]'
+                    : 'text-gray-400 border-transparent hover:text-gray-200'
+                }`}
+              >
+                <FaCrown size={11} /> LEADERS
+              </button>
+            </div>
+
+            {rightTab === 'results' && (
+              <div className="p-2.5">
+                <div className="flex items-center justify-between text-[11px] text-gray-400 px-2 pb-2 border-b border-[#1f2e32]">
+                  <span>Draw ID</span>
+                  <span>Combination</span>
+                </div>
+
+                <div className="divide-y divide-[#1d2b2e] max-h-[600px] overflow-y-auto pr-0.5">
+                  {/* Current active round WAIT row */}
+                  {currentRound && currentRound.status !== 'completed' && (
+                    <div className="py-2 px-1.5 flex items-center justify-between gap-2 bg-[#162326]/60">
+                      <div className="flex items-center gap-1.5 min-w-[72px]">
+                        <FaCheckCircle className="text-[#49b675] flex-shrink-0" size={12} />
+                        <span className="text-xs font-mono text-[#6bd492] font-bold">
+                          #{currentRound.round_number}
+                        </span>
+                      </div>
+                      <div className="flex-1 bg-[#1e2d31] rounded py-1 text-center text-[11px] font-bold text-gray-200 tracking-wider">
+                        {currentRound.status === 'drawing'
+                          ? `DRAWING ${revealedNumbers.length}/20`
+                          : 'WAIT'}
+                      </div>
+                    </div>
+                  )}
+
+                  {recentRounds.length === 0 ? (
+                    <p className="text-xs text-gray-500 text-center py-8">No completed draws yet.</p>
+                  ) : (
+                    recentRounds.map((r) => (
+                      <div key={r.id} className="py-2 px-1 flex items-center justify-between gap-2">
+                        <div className="min-w-[74px]">
+                          <div className="flex items-center gap-1">
+                            <FaCheckCircle className="text-[#49b675] flex-shrink-0" size={11} />
+                            <span className="text-[11px] font-mono text-[#6bd492] font-bold">
+                              #{r.round_number}
+                            </span>
+                          </div>
+                          {r.completed_at && (
+                            <p className="text-[10px] text-gray-500 pl-4 font-mono">
+                              {format(new Date(r.completed_at), 'HH:mm:ss')}
+                            </p>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-10 gap-0.5 flex-1">
+                          {(r.drawn_numbers || []).map((n) => {
+                            const isPicked = selectedSet.has(n);
+                            return (
+                              <span
+                                key={n}
+                                className={`h-5 rounded flex items-center justify-center text-[10px] font-bold ${
+                                  isPicked
+                                    ? 'bg-[#49b675] text-white'
+                                    : 'bg-[#1e2b2e] text-gray-300'
+                                }`}
+                              >
+                                {n}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {rightTab === 'statistics' && (
+              <div className="p-3 space-y-4 max-h-[620px] overflow-y-auto">
+                <div>
+                  <h3 className="text-xs font-bold text-red-400 uppercase tracking-wider mb-2">
+                    Hot Numbers (Last {recentRounds.length} Draws)
+                  </h3>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {hotNumbers.map(([num, count]) => (
+                      <button
+                        key={num}
+                        type="button"
+                        onClick={() => toggleNumber(num)}
+                        className={`p-1.5 rounded-lg border text-center transition-colors ${
+                          selectedSet.has(num)
+                            ? 'bg-[#49b675] border-[#6ee7a0] text-white'
+                            : 'bg-[#182528] border-[#26383c] text-gray-200 hover:border-red-400/60'
+                        }`}
+                      >
+                        <p className="text-sm font-black">{num}</p>
+                        <p className="text-[10px] text-gray-400">{count}x</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="text-xs font-bold text-sky-400 uppercase tracking-wider mb-2">
+                    Cold Numbers (Last {recentRounds.length} Draws)
+                  </h3>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {coldNumbers.map(([num, count]) => (
+                      <button
+                        key={num}
+                        type="button"
+                        onClick={() => toggleNumber(num)}
+                        className={`p-1.5 rounded-lg border text-center transition-colors ${
+                          selectedSet.has(num)
+                            ? 'bg-[#49b675] border-[#6ee7a0] text-white'
+                            : 'bg-[#182528] border-[#26383c] text-gray-200 hover:border-sky-400/60'
+                        }`}
+                      >
+                        <p className="text-sm font-black">{num}</p>
+                        <p className="text-[10px] text-gray-400">{count}x</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {rightTab === 'leaders' && (
+              <div className="p-3 space-y-2 max-h-[620px] overflow-y-auto">
+                {leaders.length === 0 ? (
+                  <p className="text-xs text-gray-500 text-center py-8">No winning tickets yet.</p>
+                ) : (
+                  leaders.map((l, idx) => (
+                    <div
+                      key={l.id}
+                      className="bg-[#172225] border border-[#243438] rounded-xl p-2.5 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-black flex-shrink-0 ${
+                          idx === 0
+                            ? 'bg-amber-400 text-black'
+                            : idx === 1
+                              ? 'bg-gray-300 text-black'
+                              : idx === 2
+                                ? 'bg-amber-700 text-white'
+                                : 'bg-[#223135] text-gray-300'
+                        }`}>
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate">
+                            {l.player_label} <span className="text-gray-500 font-mono">#{l.round_number}</span>
+                          </p>
+                          <p className="text-[10px] text-gray-400">
+                            {l.matches_count}/{l.spots} hits · {l.multiplier}x (Bet {l.stake})
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-xs font-black text-[#52c97e] whitespace-nowrap">
+                        +{l.payout.toLocaleString()} ETB
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </section>
         </div>
       </main>
     </div>

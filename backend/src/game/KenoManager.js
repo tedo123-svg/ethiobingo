@@ -15,6 +15,12 @@ const { debitWallet, creditWallet } = require('../utils/walletService');
 const DRAW_REVEAL_INTERVAL_MS = 600;
 const POST_DRAW_PAUSE_MS = 5000;
 
+function maskPlayerLabel(playerId) {
+  const s = String(playerId || 'PLAYER').trim();
+  if (s.length <= 2) return `${s[0] || '*'}***`;
+  return `${s[0]}***${s[s.length - 1]}`;
+}
+
 /**
  * KenoManager: runs continuous scheduled 1-minute live Keno rounds (1-80, pick 1-10, draw 20).
  */
@@ -327,11 +333,37 @@ class KenoManager {
 
     if (finalRound) {
       this.currentRound = finalRound;
+      const roundTicketsRes = await query(
+        `SELECT t.id, t.round_id, t.selected_numbers, t.spots, t.stake, t.matched_numbers,
+          t.matches_count, t.multiplier, t.payout, t.status, t.created_at, u.player_id
+         FROM keno_tickets t
+         JOIN users u ON u.id = t.user_id
+         WHERE t.round_id = $1
+         ORDER BY t.created_at DESC
+         LIMIT 25`,
+        [roundId]
+      );
+      const liveTickets = roundTicketsRes.rows.map((t) => ({
+        id: t.id,
+        round_id: t.round_id,
+        player_label: maskPlayerLabel(t.player_id),
+        selected_numbers: t.selected_numbers,
+        spots: t.spots,
+        stake: parseFloat(t.stake || 0),
+        matched_numbers: t.matched_numbers || [],
+        matches_count: t.matches_count || 0,
+        multiplier: parseFloat(t.multiplier || 0),
+        payout: parseFloat(t.payout || 0),
+        status: t.status,
+        created_at: t.created_at,
+      }));
+
       this.io.to('keno').emit('keno:round_completed', {
         round: {
           ...this.formatRoundSummary(finalRound),
           drawn_numbers: drawnNumbers,
         },
+        liveTickets,
       });
 
       for (const [uid, tickets] of settledByUser.entries()) {
@@ -451,8 +483,25 @@ class KenoManager {
     });
 
     this.currentRound = round;
+    const playerRes = await query('SELECT player_id FROM users WHERE id = $1', [userId]);
+    const latestTicket = {
+      id: ticket.id,
+      round_id: ticket.round_id,
+      player_label: maskPlayerLabel(playerRes.rows[0]?.player_id),
+      selected_numbers: ticket.selected_numbers,
+      spots: ticket.spots,
+      stake: parseFloat(ticket.stake || 0),
+      matched_numbers: [],
+      matches_count: 0,
+      multiplier: 0,
+      payout: 0,
+      status: ticket.status,
+      created_at: ticket.created_at,
+    };
+
     this.io.to('keno').emit('keno:round_stats', {
       round: this.formatRoundSummary(round),
+      latestTicket,
     });
 
     return { ticket, round: this.formatRoundSummary(round) };
@@ -461,13 +510,14 @@ class KenoManager {
   async getPublicState(userId) {
     await this.ready;
 
-    const [recentRes, ticketsRes] = await Promise.all([
+    const currentRoundId = this.currentRound?.id || null;
+    const [recentRes, ticketsRes, liveTicketsRes, leadersRes] = await Promise.all([
       query(
         `SELECT id, round_number, drawn_numbers, total_tickets, total_staked, total_payout, completed_at
          FROM keno_rounds
          WHERE status = 'completed'
          ORDER BY completed_at DESC
-         LIMIT 10`
+         LIMIT 20`
       ),
       userId
         ? query(
@@ -476,10 +526,32 @@ class KenoManager {
              JOIN keno_rounds r ON r.id = t.round_id
              WHERE t.user_id = $1
              ORDER BY t.created_at DESC
-             LIMIT 20`,
+             LIMIT 25`,
             [userId]
           )
         : Promise.resolve({ rows: [] }),
+      currentRoundId
+        ? query(
+            `SELECT t.id, t.round_id, t.selected_numbers, t.spots, t.stake, t.matched_numbers,
+              t.matches_count, t.multiplier, t.payout, t.status, t.created_at, u.player_id
+             FROM keno_tickets t
+             JOIN users u ON u.id = t.user_id
+             WHERE t.round_id = $1
+             ORDER BY t.created_at DESC
+             LIMIT 25`,
+            [currentRoundId]
+          )
+        : Promise.resolve({ rows: [] }),
+      query(
+        `SELECT t.id, t.spots, t.stake, t.matches_count, t.multiplier, t.payout, t.created_at,
+          u.player_id, r.round_number
+         FROM keno_tickets t
+         JOIN users u ON u.id = t.user_id
+         JOIN keno_rounds r ON r.id = t.round_id
+         WHERE t.status = 'won' AND t.payout > 0
+         ORDER BY t.payout DESC, t.created_at DESC
+         LIMIT 15`
+      ),
     ]);
 
     return {
@@ -490,6 +562,31 @@ class KenoManager {
         : [],
       recentRounds: recentRes.rows,
       myTickets: ticketsRes.rows,
+      liveTickets: liveTicketsRes.rows.map((t) => ({
+        id: t.id,
+        round_id: t.round_id,
+        player_label: maskPlayerLabel(t.player_id),
+        selected_numbers: t.selected_numbers,
+        spots: t.spots,
+        stake: parseFloat(t.stake || 0),
+        matched_numbers: t.matched_numbers || [],
+        matches_count: t.matches_count || 0,
+        multiplier: parseFloat(t.multiplier || 0),
+        payout: parseFloat(t.payout || 0),
+        status: t.status,
+        created_at: t.created_at,
+      })),
+      leaders: leadersRes.rows.map((t) => ({
+        id: t.id,
+        player_label: maskPlayerLabel(t.player_id),
+        round_number: t.round_number,
+        spots: t.spots,
+        matches_count: t.matches_count,
+        multiplier: parseFloat(t.multiplier || 0),
+        stake: parseFloat(t.stake || 0),
+        payout: parseFloat(t.payout || 0),
+        created_at: t.created_at,
+      })),
       paytable: KENO_PAYTABLE,
       limits: {
         minStake: KENO_MIN_STAKE,
