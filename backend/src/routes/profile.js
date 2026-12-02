@@ -80,6 +80,32 @@ router.patch('/notifications/read', authenticate, async (req, res, next) => {
   }
 });
 
+// DELETE /api/profile/notifications/:id — delete a single notification
+router.delete('/notifications/:id', authenticate, async (req, res, next) => {
+  try {
+    const result = await query(
+      'DELETE FROM notifications WHERE id = $1 AND user_id = $2 RETURNING id',
+      [req.params.id, req.user.id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Notification not found' });
+    }
+    res.json({ success: true, message: 'Notification deleted' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// DELETE /api/profile/notifications — delete all notifications for current user
+router.delete('/notifications', authenticate, async (req, res, next) => {
+  try {
+    await query('DELETE FROM notifications WHERE user_id = $1', [req.user.id]);
+    res.json({ success: true, message: 'All notifications cleared' });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // PATCH /api/profile/update
 router.patch('/update', authenticate, async (req, res, next) => {
   try {

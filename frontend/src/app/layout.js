@@ -1,5 +1,5 @@
 import './globals.css';
-import { Toaster } from 'react-hot-toast';
+import CustomToaster from '../components/ui/CustomToaster';
 import { LanguageProvider } from '../lib/LanguageContext';
 
 export const metadata = {
@@ -29,20 +29,7 @@ export default function RootLayout({ children }) {
       <body>
         <LanguageProvider>
           {children}
-          <Toaster
-            position="top-right"
-            toastOptions={{
-              duration: 4000,
-              style: {
-                background: '#0a1942',
-                color: '#fff',
-                border: '1px solid rgba(251,191,36,0.3)',
-                borderRadius: '12px',
-              },
-              success: { iconTheme: { primary: '#10b981', secondary: '#fff' } },
-              error: { iconTheme: { primary: '#ef4444', secondary: '#fff' } },
-            }}
-          />
+          <CustomToaster />
         </LanguageProvider>
       </body>
     </html>

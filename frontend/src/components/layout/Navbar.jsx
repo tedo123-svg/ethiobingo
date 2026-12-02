@@ -23,6 +23,7 @@ export default function Navbar() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [platformRevenue, setPlatformRevenue] = useState(null);
   const langRef = useRef(null);
+  const notifRef = useRef(null);
 
   useEffect(() => {
     if (user) {
@@ -37,6 +38,7 @@ export default function Navbar() {
   useEffect(() => {
     const handler = (e) => {
       if (langRef.current && !langRef.current.contains(e.target)) setLangOpen(false);
+      if (notifRef.current && !notifRef.current.contains(e.target)) setNotifOpen(false);
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
@@ -56,7 +58,7 @@ export default function Navbar() {
       const res = await api.get('/profile/notifications');
       if (res.data.success) {
         const notifs = res.data.data;
-        setNotifications(notifs.slice(0, 5));
+        setNotifications(notifs.slice(0, 20));
         setUnreadCount(notifs.filter(n => !n.is_read).length);
       }
     } catch {}
@@ -68,6 +70,35 @@ export default function Navbar() {
       setUnreadCount(0);
       setNotifications(notifications.map(n => ({ ...n, is_read: true })));
     } catch {}
+  };
+
+  const deleteNotification = async (id, e) => {
+    e.stopPropagation();
+    const prev = notifications;
+    const removed = prev.find(n => n.id === id);
+    setNotifications(prev.filter(n => n.id !== id));
+    if (removed && !removed.is_read) {
+      setUnreadCount(c => Math.max(0, c - 1));
+    }
+    try {
+      await api.delete(`/profile/notifications/${id}`);
+    } catch {
+      setNotifications(prev);
+      if (removed && !removed.is_read) setUnreadCount(c => c + 1);
+    }
+  };
+
+  const clearAllNotifications = async () => {
+    const prev = notifications;
+    const prevUnread = unreadCount;
+    setNotifications([]);
+    setUnreadCount(0);
+    try {
+      await api.delete('/profile/notifications');
+    } catch {
+      setNotifications(prev);
+      setUnreadCount(prevUnread);
+    }
   };
 
   const isActive = (path) => pathname === path || pathname.startsWith(path + '/');
@@ -167,7 +198,7 @@ export default function Navbar() {
             </div>
 
             {/* Notifications */}
-            <div className="relative">
+            <div className="relative" ref={notifRef}>
               <button
                 onClick={() => { setNotifOpen(!notifOpen); if (unreadCount > 0) markAllRead(); }}
                 className="relative p-2 rounded-lg hover:bg-navy-700 transition-colors text-gray-400 hover:text-white"
@@ -181,17 +212,37 @@ export default function Navbar() {
               </button>
               {notifOpen && (
                 <div className="absolute right-0 mt-2 w-80 bg-navy-800 border border-navy-600 rounded-2xl shadow-xl z-50 overflow-hidden">
-                  <div className="p-4 border-b border-navy-700">
+                  <div className="p-4 border-b border-navy-700 flex items-center justify-between">
                     <h3 className="font-bold text-white">Notifications</h3>
+                    {notifications.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearAllNotifications}
+                        className="text-xs text-red-400 hover:text-red-300 font-medium"
+                      >
+                        Clear all
+                      </button>
+                    )}
                   </div>
                   <div className="max-h-64 overflow-y-auto">
                     {notifications.length === 0 ? (
                       <p className="text-gray-500 text-sm p-4 text-center">No notifications</p>
                     ) : (
                       notifications.map((n) => (
-                        <div key={n.id} className={`p-3 border-b border-navy-700 hover:bg-navy-700/50 ${!n.is_read ? 'bg-navy-700/30' : ''}`}>
-                          <p className="text-sm font-medium text-white">{n.title}</p>
-                          <p className="text-xs text-gray-400 mt-1">{n.message}</p>
+                        <div key={n.id} className={`p-3 border-b border-navy-700 hover:bg-navy-700/50 flex items-start justify-between gap-2 ${!n.is_read ? 'bg-navy-700/30' : ''}`}>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium text-white">{n.title}</p>
+                            <p className="text-xs text-gray-400 mt-1 break-words">{n.message}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => deleteNotification(n.id, e)}
+                            className="p-1 rounded-md text-gray-500 hover:text-red-400 hover:bg-red-900/20 transition-colors flex-shrink-0"
+                            title="Delete notification"
+                            aria-label="Delete notification"
+                          >
+                            <FaTimes size={12} />
+                          </button>
                         </div>
                       ))
                     )}
