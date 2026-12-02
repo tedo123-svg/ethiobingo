@@ -22,7 +22,7 @@ function getOrCreateSocket(token) {
 
   const socket = io(getSocketUrl(), {
     auth: { token },
-    transports: ['polling', 'websocket'],
+    transports: ['websocket'],  // skip polling, go straight to WebSocket
     reconnection: true,
     reconnectionAttempts: 10,
     reconnectionDelay: 2000,

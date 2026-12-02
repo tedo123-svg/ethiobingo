@@ -79,17 +79,16 @@ function CardGrid({ roomId, roomName, roomTier, entryFee }) {
     };
 
     const onJoined = async () => {
-      // Now join with extra cards one by one
-      for (const cardNum of extraCards) {
-        await new Promise((resolve, reject) => {
-          setPendingCard(cardNum);
-          const onAdded = () => { socket.off('card_added', onAdded); socket.off('error', onExtraErr); resolve(); };
-          const onExtraErr = (d) => { socket.off('card_added', onAdded); socket.off('error', onExtraErr); reject(new Error(d?.message)); };
-          socket.once('card_added', onAdded);
-          socket.once('error', onExtraErr);
-          socket.emit('join_room', { room_id: roomId, card_number: cardNum });
-        }).catch(err => { toast.error(err.message || 'Failed to add extra card'); });
-      }
+      // Send extra cards in parallel instead of one by one
+      const extraPromises = extraCards.map(cardNum => new Promise((resolve) => {
+        setPendingCard(cardNum);
+        const onAdded = () => { socket.off('card_added', onAdded); socket.off('error', onExtraErr); resolve(); };
+        const onExtraErr = (d) => { socket.off('card_added', onAdded); socket.off('error', onExtraErr); resolve(); };
+        socket.once('card_added', onAdded);
+        socket.once('error', onExtraErr);
+        socket.emit('join_room', { room_id: roomId, card_number: cardNum });
+      }));
+      await Promise.all(extraPromises);
       cleanup();
       resolved = true;
       setJoining(false);
@@ -109,7 +108,7 @@ function CardGrid({ roomId, roomName, roomTier, entryFee }) {
 
     socket.once('joined_game', onJoined);
     socket.once('error', onError);
-    var timeoutId = setTimeout(() => { if (!resolved) { cleanup(); setJoining(false); toast.error('Request timed out. Please try again.'); }}, 10000);
+    var timeoutId = setTimeout(() => { if (!resolved) { cleanup(); setJoining(false); toast.error('Request timed out. Please try again.'); }}, 25000);
 
     socket.emit('join_room', { room_id: roomId, card_number: firstCard });
   };
