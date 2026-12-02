@@ -11,6 +11,7 @@ import Navbar from '../../components/layout/Navbar';
 import Modal from '../../components/ui/Modal';
 import api from '../../lib/api';
 import { PageLoader } from '../../components/ui/LoadingSpinner';
+import { useLanguage } from '../../lib/LanguageContext';
 
 // ── Mini card preview ──────────────────────────────────────────────────────
 const COLS = ['B','I','N','G','O'];
@@ -85,6 +86,7 @@ function CardPreview({ card, calledNumbers, pattern, isWinner }) {
 export default function ProfilePage() {
   const router = useRouter();
   const { user, isInitialized, initialize, balance } = useAuthStore();
+  const { t } = useLanguage();
   const [gameHistory, setGameHistory] = useState([]);
   const [ghPage, setGhPage] = useState(1);
   const [ghPagination, setGhPagination] = useState({});
@@ -162,7 +164,7 @@ export default function ProfilePage() {
     <div className="min-h-screen">
       <Navbar />
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <h1 className="text-3xl font-black text-white mb-8">My Profile</h1>
+        <h1 className="text-3xl font-black text-white mb-8">{t('profile.title')}</h1>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Left: profile info */}
@@ -177,22 +179,22 @@ export default function ProfilePage() {
               <p className="text-gray-500 text-sm mt-1">{user.phone_number}</p>
               <div className="flex justify-center gap-2 mt-3">
                 <span className={`status-badge ${user.is_kyc_verified ? 'status-approved' : 'status-pending'}`}>
-                  {user.is_kyc_verified ? '✓ KYC Verified' : 'KYC Pending'}
+                  {user.is_kyc_verified ? t('profile.kycVerified') : t('profile.kycPending')}
                 </span>
-                <span className="status-badge status-active">Active</span>
+                <span className="status-badge status-active">{t('profile.active')}</span>
               </div>
             </motion.div>
 
             {/* Stats */}
             {walletStats && (
               <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }} className="card">
-                <h3 className="font-bold text-white mb-4">Game Statistics</h3>
+                <h3 className="font-bold text-white mb-4">{t('profile.gameStats')}</h3>
                 <div className="space-y-3">
                   {[
-                    { label: 'Games Played', value: walletStats.games_played, icon: <FaGamepad className="text-blue-400" /> },
-                    { label: 'Games Won', value: walletStats.games_won, icon: <FaTrophy className="text-gold-400" /> },
-                    { label: 'Win Rate', value: `${winRate}%`, icon: <FaShieldAlt className="text-green-400" /> },
-                    { label: 'Total Prizes', value: `${parseFloat(walletStats.total_prize_won || 0).toFixed(2)} ETB`, icon: <FaHistory className="text-purple-400" /> },
+                    { label: t('profile.gamesPlayed'), value: walletStats.games_played, icon: <FaGamepad className="text-blue-400" /> },
+                    { label: t('profile.gamesWon'), value: walletStats.games_won, icon: <FaTrophy className="text-gold-400" /> },
+                    { label: t('profile.winRate'), value: `${winRate}%`, icon: <FaShieldAlt className="text-green-400" /> },
+                    { label: t('profile.totalPrizes'), value: `${parseFloat(walletStats.total_prize_won || 0).toFixed(2)} ${t('etb')}`, icon: <FaHistory className="text-purple-400" /> },
                   ].map((s) => (
                     <div key={s.label} className="flex items-center justify-between py-2 border-b border-navy-700 last:border-0">
                       <span className="flex items-center gap-2 text-sm text-gray-400">{s.icon} {s.label}</span>
@@ -205,10 +207,10 @@ export default function ProfilePage() {
 
             {/* Edit profile */}
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="card">
-              <h3 className="font-bold text-white mb-4">Edit Profile</h3>
+              <h3 className="font-bold text-white mb-4">{t('profile.editProfile')}</h3>
               <div className="space-y-3">
                 <div>
-                  <label className="label text-xs">Email Address</label>
+                  <label className="label text-xs">{t('profile.emailAddress')}</label>
                   <input
                     type="email" placeholder="your@email.com"
                     value={profileForm.email}
@@ -217,7 +219,7 @@ export default function ProfilePage() {
                   />
                 </div>
                 <button onClick={handleSaveProfile} disabled={saving} className="btn-primary w-full text-sm py-2.5">
-                  {saving ? 'Saving...' : 'Save Changes'}
+                  {saving ? t('profile.saving') : t('profile.saveChanges')}
                 </button>
               </div>
             </motion.div>
@@ -225,13 +227,13 @@ export default function ProfilePage() {
             {/* Responsible gaming */}
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="card border-red-900/50">
               <h3 className="font-bold text-white mb-3 flex items-center gap-2">
-                <FaBan className="text-red-400" size={14} /> Responsible Gaming
+                <FaBan className="text-red-400" size={14} /> {t('profile.responsibleGaming')}
               </h3>
               <p className="text-xs text-gray-400 mb-3">
-                If you feel you are spending too much, use self-exclusion to temporarily block access to your account.
+                {t('profile.selfExcludeDesc')}
               </p>
               <button onClick={() => setShowSelfExclude(true)} className="btn-danger w-full text-sm py-2.5">
-                Self-Exclude
+                {t('profile.selfExclude')}
               </button>
             </motion.div>
           </div>
@@ -240,14 +242,14 @@ export default function ProfilePage() {
           <div className="lg:col-span-2">
             <div className="card">
               <h2 className="text-lg font-bold text-white mb-5 flex items-center gap-2">
-                <FaHistory className="text-gray-400" /> Game History
+                <FaHistory className="text-gray-400" /> {t('profile.gameHistory')}
               </h2>
 
               {gameHistory.length === 0 ? (
                 <div className="text-center py-16">
                   <FaGamepad className="text-gray-700 mx-auto mb-3" size={40} />
-                  <p className="text-gray-500">No games played yet</p>
-                  <Link href="/rooms" className="text-gold-400 text-sm mt-2 hover:text-gold-300 inline-block">Browse game rooms →</Link>
+                  <p className="text-gray-500">{t('profile.noGamesPlayed')}</p>
+                  <Link href="/rooms" className="text-gold-400 text-sm mt-2 hover:text-gold-300 inline-block">{t('profile.browseRooms')}</Link>
                 </div>
               ) : (
                 <>
@@ -255,12 +257,12 @@ export default function ProfilePage() {
                     <table className="w-full">
                       <thead>
                         <tr className="border-b border-navy-700">
-                          <th className="table-header text-left">Room</th>
-                          <th className="table-header text-center">Players</th>
-                          <th className="table-header text-right">Entry</th>
-                          <th className="table-header text-right">Result</th>
-                          <th className="table-header text-right hidden sm:table-cell">Date</th>
-                          <th className="table-header text-center">Card</th>
+                          <th className="table-header text-left">{t('profile.room')}</th>
+                          <th className="table-header text-center">{t('profile.players')}</th>
+                          <th className="table-header text-right">{t('profile.entry')}</th>
+                          <th className="table-header text-right">{t('profile.result')}</th>
+                          <th className="table-header text-right hidden sm:table-cell">{t('profile.date')}</th>
+                          <th className="table-header text-center">{t('profile.card')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -333,10 +335,12 @@ export default function ProfilePage() {
                   {ghPagination.pages > 1 && (
                     <div className="flex items-center justify-between mt-4 pt-4 border-t border-navy-700">
                       <button disabled={ghPage <= 1} onClick={() => setGhPage(p => p - 1)}
-                        className="btn-secondary text-sm py-1.5 px-3 disabled:opacity-40">← Prev</button>
-                      <span className="text-sm text-gray-400">Page {ghPage} of {ghPagination.pages}</span>
+                        className="btn-secondary text-sm py-1.5 px-3 disabled:opacity-40">{t('wallet.prev')}</button>
+                      <span className="text-sm text-gray-400">
+                        {t('wallet.pageOf').replace('{page}', ghPage).replace('{pages}', ghPagination.pages)}
+                      </span>
                       <button disabled={ghPage >= ghPagination.pages} onClick={() => setGhPage(p => p + 1)}
-                        className="btn-secondary text-sm py-1.5 px-3 disabled:opacity-40">Next →</button>
+                        className="btn-secondary text-sm py-1.5 px-3 disabled:opacity-40">{t('wallet.next')}</button>
                     </div>
                   )}
                 </>
@@ -347,26 +351,24 @@ export default function ProfilePage() {
       </main>
 
       {/* Self-exclude modal */}
-      <Modal isOpen={showSelfExclude} onClose={() => setShowSelfExclude(false)} title="Self-Exclusion">
+      <Modal isOpen={showSelfExclude} onClose={() => setShowSelfExclude(false)} title={t('profile.selfExclude')}>
         <div className="space-y-5">
           <div className="bg-red-950/30 border border-red-800/50 rounded-xl p-4">
             <p className="text-red-300 text-sm">
-              Self-exclusion will prevent you from playing for the selected period. This cannot be undone until the period expires.
+              {t('profile.selfExcludeModalDesc')}
             </p>
           </div>
           <div>
-            <label className="label">Exclusion Period</label>
+            <label className="label">{t('profile.excludeDuration')}</label>
             <select value={exDays} onChange={(e) => setExDays(Number(e.target.value))} className="input-field">
-              <option value={1}>1 day</option>
-              <option value={7}>1 week</option>
-              <option value={30}>30 days</option>
-              <option value={90}>90 days</option>
-              <option value={180}>6 months</option>
-              <option value={365}>1 year</option>
+              <option value={7}>{t('profile.days7')}</option>
+              <option value={30}>{t('profile.days30')}</option>
+              <option value={90}>{t('profile.days90')}</option>
+              <option value={365}>{t('profile.days365')}</option>
             </select>
           </div>
           <button onClick={handleSelfExclude} disabled={submittingEx} className="btn-danger w-full">
-            {submittingEx ? 'Processing...' : `Confirm Self-Exclusion (${exDays} days)`}
+            {submittingEx ? t('profile.saving') : `${t('profile.confirmSelfExclude')} (${exDays})`}
           </button>
         </div>
       </Modal>

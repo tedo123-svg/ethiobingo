@@ -3,13 +3,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { FaSearch, FaTh, FaArrowRight, FaClock, FaGamepad } from 'react-icons/fa';
 import RoomCard from './RoomCard';
-
-const CATEGORIES = [
-  { id: 'all', label: 'All' },
-  { id: 'keno', label: 'FastKeno' },
-  { id: 'bingo', label: 'Bingo' },
-  { id: 'live', label: 'Live Now' },
-];
+import { useLanguage } from '../../lib/LanguageContext';
 
 export default function GamesShowcase({
   rooms = [],
@@ -19,8 +13,16 @@ export default function GamesShowcase({
   loading = false,
   noRoomsText = 'No active rooms available',
 }) {
+  const { t } = useLanguage();
   const [category, setCategory] = useState('all');
   const [search, setSearch] = useState('');
+
+  const CATEGORIES = [
+    { id: 'all', label: t('gamesHub.all') },
+    { id: 'keno', label: t('gamesHub.fastKeno') },
+    { id: 'bingo', label: t('gamesHub.bingo') },
+    { id: 'live', label: t('gamesHub.liveNow') },
+  ];
 
   const q = search.trim().toLowerCase();
 
@@ -49,7 +51,7 @@ export default function GamesShowcase({
       <div className="bg-[#0e1726] border border-[#1f2e42] rounded-2xl px-4 py-3 mb-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-gold-400 mr-2">
-            <FaGamepad size={13} /> Games
+            <FaGamepad size={13} /> {t('nav.games')}
           </span>
           {CATEGORIES.map((cat) => (
             <button
@@ -73,7 +75,7 @@ export default function GamesShowcase({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search games..."
+            placeholder={t('gamesHub.searchPlaceholder')}
             className="w-full bg-[#09101b] border border-[#223248] focus:border-[#49b675] rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-gray-500 outline-none"
           />
         </div>
@@ -111,23 +113,23 @@ export default function GamesShowcase({
                   </span>
                   <span className="flex items-center gap-1 text-xs text-[#52c97e] font-semibold">
                     <span className="w-2 h-2 bg-[#49b675] rounded-full animate-pulse" />
-                    LIVE 1-MIN ROUNDS
+                    {t('gamesHub.live1Min')}
                   </span>
                   {kenoInfo?.currentRound && (
                     <span className="text-xs text-gray-400 flex items-center gap-1">
-                      <FaClock size={10} /> Round #{kenoInfo.currentRound.round_number}
+                      <FaClock size={10} /> {t('gamesHub.round')} #{kenoInfo.currentRound.round_number}
                     </span>
                   )}
                 </div>
-                <h3 className="text-xl font-black text-white">Keno (1–80)</h3>
+                <h3 className="text-xl font-black text-white">{t('dashboard.kenoGuideTitle')}</h3>
                 <p className="text-sm text-gray-300 mt-0.5">
-                  Pick 1–10 numbers · Stake 10–5,000 ETB · 2-spot 1 hit returns 1x · Win up to 10,000x!
+                  {t('gamesHub.kenoDesc')}
                 </p>
               </div>
             </div>
 
             <span className="px-6 py-2.5 rounded-xl bg-[#49b675] group-hover:bg-[#3ca366] text-white font-black text-sm flex items-center justify-center gap-2 whitespace-nowrap shadow-[0_4px_16px_rgba(73,182,117,0.35)] transition-colors">
-              <FaTh size={14} /> Play Keno <FaArrowRight size={12} />
+              <FaTh size={14} /> {t('gamesHub.playKeno')} <FaArrowRight size={12} />
             </span>
           </div>
         </Link>

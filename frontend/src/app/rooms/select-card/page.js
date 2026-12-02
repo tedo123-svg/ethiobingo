@@ -1,7 +1,6 @@
 'use client';
-import { useEffect, useState, Suspense } from 'react';
+import { useEffect, useState, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import useAuthStore from '../../../store/authStore';
 import useGameStore from '../../../store/gameStore';
@@ -12,6 +11,7 @@ import api from '../../../lib/api';
 import { useLanguage } from '../../../lib/LanguageContext';
 
 const MAX_CARDS = 3;
+const CARD_NUMBERS = Array.from({ length: 80 }, (_, i) => i + 1);
 
 const tierBorder = { bronze: 'border-amber-600', silver: 'border-gray-400', gold: 'border-yellow-400', diamond: 'border-cyan-400' };
 const tierGlow   = { bronze: 'shadow-[0_0_20px_rgba(180,83,9,0.4)]', silver: 'shadow-[0_0_20px_rgba(156,163,175,0.4)]', gold: 'shadow-gold', diamond: 'shadow-[0_0_20px_rgba(6,182,212,0.4)]' };
@@ -113,6 +113,12 @@ function CardGrid({ roomId, roomName, roomTier, entryFee }) {
     socket.emit('join_room', { room_id: roomId, card_number: firstCard });
   };
 
+  const selectedOrderMap = useMemo(() => {
+    const m = new Map();
+    selectedCards.forEach((n, idx) => m.set(n, idx + 1));
+    return m;
+  }, [selectedCards]);
+
   return (
     <div className="min-h-screen">
       <Navbar />
@@ -177,28 +183,28 @@ function CardGrid({ roomId, roomName, roomTier, entryFee }) {
 
         {/* Card grid */}
         <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
-          {Array.from({ length: 80 }, (_, i) => i + 1).map((num) => {
+          {CARD_NUMBERS.map((num) => {
             const isTaken = takenCards.has(num);
-            const isSelected = selectedCards.includes(num);
-            const selIdx = selectedCards.indexOf(num);
+            const selOrder = selectedOrderMap.get(num);
+            const isSelected = selOrder !== undefined;
             return (
-              <motion.button key={num}
-                whileTap={!isTaken ? { scale: 0.85 } : {}}
-                whileHover={!isTaken ? { scale: 1.1 } : {}}
+              <button
+                key={num}
+                type="button"
                 onClick={() => toggleCard(num)}
-                className={`aspect-square rounded-xl flex items-center justify-center font-bold text-sm transition-all duration-150 select-none relative
+                className={`aspect-square rounded-xl flex items-center justify-center font-bold text-sm transition-colors duration-100 select-none relative active:scale-95
                   ${isTaken
                     ? 'bg-red-900/40 border border-red-800/50 text-red-700 cursor-not-allowed'
                     : isSelected
-                    ? 'bg-gold-gradient text-navy-950 shadow-gold cursor-pointer'
+                    ? 'bg-gold-gradient text-navy-950 ring-2 ring-gold-400 cursor-pointer'
                     : 'bg-navy-900 border border-navy-700 text-gray-300 hover:border-gold-500/60 hover:text-white cursor-pointer'}`}>
                 {num}
                 {isSelected && (
                   <span className="absolute -top-1 -right-1 w-4 h-4 bg-green-500 text-white text-xs rounded-full flex items-center justify-center font-black">
-                    {selIdx + 1}
+                    {selOrder}
                   </span>
                 )}
-              </motion.button>
+              </button>
             );
           })}
         </div>

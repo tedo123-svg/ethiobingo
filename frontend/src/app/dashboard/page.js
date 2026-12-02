@@ -19,12 +19,12 @@ import { useLanguage } from '../../lib/LanguageContext';
 const HERO_SLIDES = [
   {
     id: 'bingo',
-    eyebrow: 'NEW ERA OF',
+    eyebrowKey: 'dashboard.heroSlide1Eyebrow',
     brandPrefix: 'ETHIO',
     brandAccent: 'BINGO',
-    subtitle: '85% PRIZE POOL · BRONZE, SILVER, GOLD & DIAMOND ROOMS',
-    detail: 'Pick your lucky card (1–80), watch live ball calls, and win instant ETB prizes.',
-    ctaLabel: 'Play Now',
+    subtitleKey: 'dashboard.heroSlide1Subtitle',
+    detailKey: 'dashboard.heroSlide1Detail',
+    ctaKey: 'dashboard.playNow',
     href: '/rooms',
     bgStyle: 'radial-gradient(circle at 48% 45%, rgba(234, 179, 8, 0.25), rgba(8, 15, 34, 0.97) 70%), #070e1d',
     borderClass: 'border-amber-400/60',
@@ -38,12 +38,12 @@ const HERO_SLIDES = [
   },
   {
     id: 'keno',
-    eyebrow: 'EXCLUSIVE FOR HAHUBINGO PLAYERS',
+    eyebrowKey: 'dashboard.heroSlide2Eyebrow',
     brandPrefix: 'FAST',
     brandAccent: 'KENO',
-    subtitle: 'LIVE 1-MIN DRAWS · 2-SPOT 1 HIT RETURNS 1x · UP TO 10,000x',
-    detail: 'Pick 1–10 numbers from 1–80, watch 20 balls drop live one by one every minute.',
-    ctaLabel: 'Play Now',
+    subtitleKey: 'dashboard.heroSlide2Subtitle',
+    detailKey: 'dashboard.heroSlide2Detail',
+    ctaKey: 'dashboard.playNow',
     href: '/keno',
     bgStyle: 'radial-gradient(circle at 52% 45%, rgba(45, 168, 108, 0.36), rgba(10, 20, 22, 0.97) 70%), #091315',
     borderClass: 'border-[#49b675]/60',
@@ -57,12 +57,12 @@ const HERO_SLIDES = [
   },
   {
     id: 'jackpot',
-    eyebrow: 'INSTANT TELEBIRR PAYOUTS',
+    eyebrowKey: 'dashboard.heroSlide3Eyebrow',
     brandPrefix: 'HAHU',
     brandAccent: 'GAMES',
-    subtitle: 'ALL GAMES IN ONE PLACE · FAST DEPOSIT & AGENT WITHDRAWALS',
-    detail: 'Jump straight into FastKeno or any Bingo room and compete for daily top-winner spots.',
-    ctaLabel: 'All Games',
+    subtitleKey: 'dashboard.heroSlide3Subtitle',
+    detailKey: 'dashboard.heroSlide3Detail',
+    ctaKey: 'nav.allGames',
     href: '/games',
     bgStyle: 'radial-gradient(circle at 50% 45%, rgba(190, 24, 45, 0.34), rgba(16, 10, 20, 0.97) 72%), #110912',
     borderClass: 'border-rose-500/50',
@@ -226,7 +226,7 @@ export default function DashboardPage() {
                   {/* Main Hero Text & CTA */}
                   <div className="relative z-10 max-w-xl my-auto">
                     <p className="text-xs sm:text-sm font-black tracking-widest text-white/80 uppercase mb-1">
-                      {activeSlide.eyebrow}
+                      {t(activeSlide.eyebrowKey)}
                     </p>
                     <h1 className="text-4xl sm:text-5xl font-black italic tracking-tight leading-none mb-2">
                       <span className="bg-gradient-to-b from-white via-gray-100 to-gray-400 bg-clip-text text-transparent">
@@ -235,10 +235,10 @@ export default function DashboardPage() {
                       <span className={activeSlide.accentColor}>{activeSlide.brandAccent}</span>
                     </h1>
                     <p className={`text-xs sm:text-sm font-extrabold uppercase tracking-wide mb-2 ${activeSlide.accentColor}`}>
-                      {activeSlide.subtitle}
+                      {t(activeSlide.subtitleKey)}
                     </p>
                     <p className="text-gray-200 text-xs sm:text-sm mb-5 max-w-md">
-                      {activeSlide.detail}
+                      {t(activeSlide.detailKey)}
                     </p>
 
                     <div className="flex flex-wrap items-center gap-3">
@@ -246,17 +246,17 @@ export default function DashboardPage() {
                         href={activeSlide.href}
                         className="px-6 py-2.5 rounded-xl bg-[#49b675] hover:bg-[#3aa466] text-white font-black text-sm shadow-[0_6px_20px_rgba(73,182,117,0.45)] transition-all hover:scale-105 inline-flex items-center gap-2"
                       >
-                        {activeSlide.ctaLabel}
+                        {t(activeSlide.ctaKey)}
                       </Link>
                       <Link
                         href="/games"
                         className="px-5 py-2.5 rounded-xl bg-black/45 hover:bg-black/70 border border-white/20 text-white font-bold text-sm transition-colors inline-flex items-center gap-2"
                       >
-                        <FaGamepad size={14} /> {t('nav.games') || 'Games'}
+                        <FaGamepad size={14} /> {t('nav.games')}
                       </Link>
                       {wallet?.pending_deposit > 0 && (
                         <Link href="/wallet" className="text-xs text-yellow-300 hover:underline">
-                          + {parseFloat(wallet.pending_deposit).toFixed(2)} ETB pending
+                          + {parseFloat(wallet.pending_deposit).toFixed(2)} {t('etb')} {t('dashboard.pending')}
                         </Link>
                       )}
                     </div>
@@ -294,7 +294,7 @@ export default function DashboardPage() {
                         : 'text-gray-400 border-transparent hover:text-gray-200'
                     }`}
                   >
-                    DAILY
+                    {t('dashboard.daily')}
                   </button>
                   <button
                     type="button"
@@ -305,7 +305,7 @@ export default function DashboardPage() {
                         : 'text-gray-400 border-transparent hover:text-gray-200'
                     }`}
                   >
-                    MONTHLY
+                    {t('dashboard.monthly')}
                   </button>
                 </div>
                 <div className="hidden lg:flex items-center gap-1 ml-2">
@@ -329,13 +329,13 @@ export default function DashboardPage() {
               </div>
 
               <div className="px-3 py-1.5 text-[11px] font-bold text-gray-400 border-b border-white/5">
-                Top Winners
+                {t('dashboard.topWinners')}
               </div>
 
               <div className="flex-1 max-h-60 overflow-y-auto divide-y divide-white/5">
                 {winnerList.length === 0 ? (
                   <div className="p-6 text-center text-xs text-gray-500">
-                    No winners recorded in this period yet. Play to claim the top spot!
+                    {t('dashboard.noWinnersPeriod')}
                   </div>
                 ) : (
                   winnerList.map((w) => (
@@ -390,7 +390,7 @@ export default function DashboardPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
             {[
               { label: t('dashboard.gamesPlayed'), value: stats.games_played, icon: <FaGamepad />, color: 'text-blue-400' },
-              { label: 'Games Won', value: stats.games_won, icon: <FaTrophy />, color: 'text-gold-400' },
+              { label: t('dashboard.gamesWon'), value: stats.games_won, icon: <FaTrophy />, color: 'text-gold-400' },
               { label: t('dashboard.totalWinnings'), value: parseFloat(stats.total_prize_won || 0).toFixed(2), icon: <FaCoins />, color: 'text-green-400' },
               { label: t('wallet.totalDeposited'), value: parseFloat(wallet?.total_deposited || 0).toFixed(2), icon: <FaArrowDown />, color: 'text-purple-400' },
             ].map((s, i) => (
@@ -411,9 +411,9 @@ export default function DashboardPage() {
               <div className="card">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                    <FaHistory size={16} className="text-gray-400" /> Recent Games
+                    <FaHistory size={16} className="text-gray-400" /> {t('dashboard.recentGames')}
                   </h2>
-                  <Link href="/profile" className="text-gold-400 text-sm hover:text-gold-300">View all →</Link>
+                  <Link href="/profile" className="text-gold-400 text-sm hover:text-gold-300">{t('dashboard.viewAll')} →</Link>
                 </div>
                 <div className="space-y-2">
                   {recentGames.map((game) => (
@@ -424,10 +424,10 @@ export default function DashboardPage() {
                       </div>
                       <div className="text-right">
                         {game.is_winner
-                          ? <div className="text-green-400 font-bold text-sm">+{parseFloat(game.prize_won).toFixed(2)} ETB</div>
-                          : <div className="text-gray-500 text-sm">-{parseFloat(game.entry_fee_paid).toFixed(2)} ETB</div>}
+                          ? <div className="text-green-400 font-bold text-sm">+{parseFloat(game.prize_won).toFixed(2)} {t('etb')}</div>
+                          : <div className="text-gray-500 text-sm">-{parseFloat(game.entry_fee_paid).toFixed(2)} {t('etb')}</div>}
                         <div className={`text-xs ${game.is_winner ? 'text-green-500' : 'text-gray-600'}`}>
-                          {game.is_winner ? '🏆 Won' : 'Played'}
+                          {game.is_winner ? `🏆 ${t('dashboard.won')}` : t('dashboard.played')}
                         </div>
                       </div>
                     </div>
@@ -436,9 +436,9 @@ export default function DashboardPage() {
               </div>
             ) : (
               <div className="card text-center py-8">
-                <p className="text-gray-400 text-sm mb-3">No recent games yet. Pick any game above to start playing!</p>
+                <p className="text-gray-400 text-sm mb-3">{t('dashboard.noRecentGames')}</p>
                 <Link href="/games" className="btn-primary inline-flex items-center gap-2 text-sm py-2 px-4">
-                  <FaTh size={14} /> Browse Games
+                  <FaTh size={14} /> {t('dashboard.browseGames')}
                 </Link>
               </div>
             )}
@@ -464,7 +464,7 @@ export default function DashboardPage() {
               <div className="card">
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="font-bold text-white text-sm">{t('wallet.transactions')}</h3>
-                  <Link href="/wallet" className="text-gold-400 text-xs">View all →</Link>
+                  <Link href="/wallet" className="text-gold-400 text-xs">{t('dashboard.viewAll')} →</Link>
                 </div>
                 <div className="space-y-2">
                   {recentTx.slice(0, 4).map((tx) => (

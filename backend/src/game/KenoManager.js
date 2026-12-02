@@ -447,7 +447,7 @@ class KenoManager {
     await this.ready;
 
     const userRes = await query(
-      'SELECT id, role, account_status, self_excluded, self_exclusion_until FROM users WHERE id = $1',
+      'SELECT id, player_id, role, account_status, self_excluded, self_exclusion_until FROM users WHERE id = $1',
       [userId]
     );
     const user = userRes.rows[0];
@@ -476,7 +476,7 @@ class KenoManager {
     const cleanStake = +parsedStake.toFixed(2);
     const selectedNumbers = validateKenoSelection(numbers);
 
-    const { ticket, round } = await withTransaction(async (client) => {
+    const { ticket, round, balanceAfter } = await withTransaction(async (client) => {
       const roundRes = await client.query(
         "SELECT * FROM keno_rounds WHERE status = 'betting' AND betting_ends_at > NOW() ORDER BY created_at DESC LIMIT 1 FOR UPDATE"
       );
@@ -523,15 +523,18 @@ class KenoManager {
         [cleanStake, activeRound.id]
       );
 
-      return { ticket: ticketRes.rows[0], round: updatedRoundRes.rows[0] };
+      return {
+        ticket: ticketRes.rows[0],
+        round: updatedRoundRes.rows[0],
+        balanceAfter: debit.balanceAfter,
+      };
     });
 
     this.currentRound = round;
-    const playerRes = await query('SELECT player_id FROM users WHERE id = $1', [userId]);
     const latestTicket = {
       id: ticket.id,
       round_id: ticket.round_id,
-      player_label: maskPlayerLabel(playerRes.rows[0]?.player_id),
+      player_label: maskPlayerLabel(user.player_id),
       selected_numbers: ticket.selected_numbers,
       spots: ticket.spots,
       stake: parseFloat(ticket.stake || 0),
@@ -548,7 +551,7 @@ class KenoManager {
       latestTicket,
     });
 
-    return { ticket, round: this.formatRoundSummary(round) };
+    return { ticket, round: this.formatRoundSummary(round), balanceAfter };
   }
 
   async getPublicState(userId) {

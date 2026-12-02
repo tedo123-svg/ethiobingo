@@ -2,6 +2,7 @@
 import { motion } from 'framer-motion';
 import { FaUsers, FaTrophy, FaClock, FaCoins } from 'react-icons/fa';
 import clsx from 'clsx';
+import { useLanguage } from '../../lib/LanguageContext';
 
 const tierConfig = {
   bronze:  { badge: 'badge-bronze', border: 'border-amber-700/50',  glow: 'shadow-[0_0_20px_rgba(180,83,9,0.3)]'  },
@@ -11,6 +12,7 @@ const tierConfig = {
 };
 
 export default function RoomCard({ room, onJoin, isJoining, disabled, onWatch }) {
+  const { t } = useLanguage();
   const config = tierConfig[room.tier] || tierConfig.bronze;
   const prizePool = room.total_prize_pool || 0;
   const currentPlayers = room.current_players || 0;
@@ -39,7 +41,7 @@ export default function RoomCard({ room, onJoin, isJoining, disabled, onWatch })
             {room.session_status === 'active' && (
               <span className="flex items-center gap-1 text-xs text-green-400">
                 <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
-                LIVE
+                {t('nav.liveBadge')}
               </span>
             )}
           </div>
@@ -49,7 +51,7 @@ export default function RoomCard({ room, onJoin, isJoining, disabled, onWatch })
 
         <div className="text-right">
           <div className="text-2xl font-black text-gold-400">{room.entry_fee}</div>
-          <div className="text-xs text-gray-400">ETB entry</div>
+          <div className="text-xs text-gray-400">{t('gamesHub.etbEntry')}</div>
         </div>
       </div>
 
@@ -57,7 +59,7 @@ export default function RoomCard({ room, onJoin, isJoining, disabled, onWatch })
       <div className="grid grid-cols-2 gap-3 mb-4">
         <div className="bg-navy-900 rounded-xl p-3">
           <div className="flex items-center gap-1 text-gray-400 text-xs mb-1">
-            <FaUsers size={10} /> Players
+            <FaUsers size={10} /> {t('rooms.players')}
           </div>
           <div className="text-white font-bold">
             {currentPlayers} <span className="text-gray-500 font-normal text-xs">/ {room.max_players}</span>
@@ -65,19 +67,19 @@ export default function RoomCard({ room, onJoin, isJoining, disabled, onWatch })
         </div>
         <div className="bg-navy-900 rounded-xl p-3">
           <div className="flex items-center gap-1 text-gray-400 text-xs mb-1">
-            <FaTrophy size={10} /> Prize Pool
+            <FaTrophy size={10} /> {t('gamesHub.prizePool')}
           </div>
-          <div className="text-gold-400 font-bold">{parseFloat(prizePool).toFixed(0)} ETB</div>
+          <div className="text-gold-400 font-bold">{parseFloat(prizePool).toFixed(0)} {t('etb')}</div>
         </div>
         <div className="bg-navy-900 rounded-xl p-3">
           <div className="flex items-center gap-1 text-gray-400 text-xs mb-1">
-            <FaClock size={10} /> Interval
+            <FaClock size={10} /> {t('gamesHub.interval')}
           </div>
           <div className="text-white font-bold">{room.number_call_interval_seconds}s</div>
         </div>
         <div className="bg-navy-900 rounded-xl p-3">
           <div className="flex items-center gap-1 text-gray-400 text-xs mb-1">
-            <FaCoins size={10} /> Winner Gets
+            <FaCoins size={10} /> {t('gamesHub.winnerGets')}
           </div>
           <div className="text-green-400 font-bold">{winnerPct}%</div>
         </div>
@@ -86,7 +88,7 @@ export default function RoomCard({ room, onJoin, isJoining, disabled, onWatch })
       {/* Player fill bar */}
       <div className="mb-4">
         <div className="flex justify-between text-xs text-gray-500 mb-1">
-          <span>Room fill</span>
+          <span>{t('gamesHub.roomFill')}</span>
           <span>{Math.round(fillPct)}%</span>
         </div>
         <div className="w-full bg-navy-900 rounded-full h-1.5">
@@ -99,7 +101,7 @@ export default function RoomCard({ room, onJoin, isJoining, disabled, onWatch })
 
       {/* Prize info */}
       <p className="text-xs text-gray-500 mb-4">
-        Platform commission: {commission}% · Winner receives {winnerPct}% of pool
+        {t('gamesHub.platformCommission')}: {commission}% · {t('gamesHub.winnerReceives')} {winnerPct}% {t('gamesHub.ofPool')}
       </p>
 
       {/* Buttons */}
@@ -109,15 +111,15 @@ export default function RoomCard({ room, onJoin, isJoining, disabled, onWatch })
           disabled={isJoining || disabled}
           className={`btn-primary flex-1 ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
         >
-          {disabled ? '🚫 Admins Cannot Play' : isJoining ? 'Loading…' : `Join – ${room.entry_fee} ETB`}
+          {disabled ? `🚫 ${t('gamesHub.adminsCannotPlay')}` : isJoining ? t('loading') : `${t('gamesHub.join')} – ${room.entry_fee} ${t('etb')}`}
         </button>
         {isLive && onWatch && (
           <button
             onClick={(e) => { e.stopPropagation(); onWatch(room); }}
             className="btn-secondary px-3 text-sm whitespace-nowrap"
-            title="Watch live game"
+            title={t('gamesHub.watch')}
           >
-            👁 Watch
+            👁 {t('gamesHub.watch')}
           </button>
         )}
       </div>

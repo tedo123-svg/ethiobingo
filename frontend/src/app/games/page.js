@@ -73,7 +73,7 @@ export default function GamesHubPage() {
             <FaGamepad className="text-[#49b675]" /> {t('nav.games') || 'Games'}
           </h1>
           <p className="text-gray-400 text-sm mt-1">
-            Choose FastKeno or any Bingo room below — click a game to start playing right away.
+            {t('gamesHub.subtitle')}
           </p>
         </div>
 
