@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import {
   FaPlay, FaHistory, FaCheckCircle, FaChartBar, FaCrown,
-  FaRandom, FaTrash, FaShieldAlt, FaClock, FaCoins
+  FaRandom, FaTrash, FaShieldAlt, FaClock, FaCoins, FaBars, FaTimes
 } from 'react-icons/fa';
 import { format } from 'date-fns';
 import useAuthStore from '../../store/authStore';
@@ -21,14 +21,15 @@ const BOARD_NUMBERS = Array.from({ length: 80 }, (_, i) => i + 1);
 const TEN_SLOTS = Array.from({ length: 10 }, (_, i) => i);
 const EMPTY_SET = new Set();
 
-function formatCountdown(seconds) {
+function formatCountdown(seconds, spaced = false) {
   const s = Math.max(0, Math.floor(seconds || 0));
   const mins = Math.floor(s / 60);
   const secs = s % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  const sep = spaced ? ' : ' : ':';
+  return `${String(mins).padStart(2, '0')}${sep}${String(secs).padStart(2, '0')}`;
 }
 
-const KenoCountdownValue = memo(function KenoCountdownValue({ socket, roundId, initialSeconds }) {
+const KenoCountdownValue = memo(function KenoCountdownValue({ socket, roundId, initialSeconds, spaced = false }) {
   const [seconds, setSeconds] = useState(initialSeconds || 0);
 
   useEffect(() => {
@@ -46,12 +47,12 @@ const KenoCountdownValue = memo(function KenoCountdownValue({ socket, roundId, i
     return () => socket.off('keno:countdown', onCountdown);
   }, [socket]);
 
-  return <>{formatCountdown(seconds)}</>;
+  return <>{formatCountdown(seconds, spaced)}</>;
 });
 
 const KenoBoardCell = memo(function KenoBoardCell({ num, isSelected, isDrawn, isHot, isCold, onToggle }) {
   const isMatch = isSelected && isDrawn;
-  let cellClasses = 'bg-[#1b2629] border-[#263438] text-gray-200 hover:bg-[#233236] hover:border-[#49b675]/60';
+  let cellClasses = 'bg-[#0e1618] border-transparent lg:bg-[#1b2629] lg:border-[#263438] text-gray-200 hover:bg-[#1a272a] lg:hover:bg-[#233236] lg:hover:border-[#49b675]/60';
   if (isMatch) {
     cellClasses = 'bg-[#34d399] border-white text-[#062217] font-black ring-2 ring-white z-10';
   } else if (isSelected) {
@@ -64,7 +65,7 @@ const KenoBoardCell = memo(function KenoBoardCell({ num, isSelected, isDrawn, is
     <button
       type="button"
       onClick={() => onToggle(num)}
-      className={`relative aspect-square rounded-md border text-sm sm:text-base font-bold flex items-center justify-center transition-colors duration-75 active:scale-95 ${cellClasses}`}
+      className={`relative aspect-square rounded border text-[15px] sm:text-base font-bold flex items-center justify-center transition-colors duration-75 active:scale-95 ${cellClasses}`}
     >
       {(isHot || isCold) && !isSelected && !isDrawn && (
         <span
@@ -317,11 +318,144 @@ const KenoLeadersFeed = memo(function KenoLeadersFeed({ leaders, t }) {
   );
 });
 
+const KenoResultsFeed = memo(function KenoResultsFeed({
+  currentRound,
+  revealedCount,
+  recentRounds,
+  selectedSet,
+  t,
+}) {
+  return (
+    <div className="p-2.5">
+      <div className="flex items-center justify-between text-[11px] text-gray-400 px-2 pb-2 border-b border-[#1f2e32]">
+        <span>{t('keno.drawId')}</span>
+        <span>{t('keno.combination')}</span>
+      </div>
+
+      <div className="divide-y divide-[#1d2b2e] max-h-[600px] overflow-y-auto pr-0.5">
+        {currentRound && currentRound.status !== 'completed' && (
+          <div className="py-2 px-1.5 flex items-center justify-between gap-2 bg-[#162326]/60">
+            <div className="flex items-center gap-1.5 min-w-[72px]">
+              <FaCheckCircle className="text-[#49b675] flex-shrink-0" size={12} />
+              <span className="text-xs font-mono text-[#6bd492] font-bold">
+                #{currentRound.round_number}
+              </span>
+            </div>
+            <div className="flex-1 bg-[#1e2d31] rounded py-1 text-center text-[11px] font-bold text-gray-200 tracking-wider">
+              {currentRound.status === 'drawing'
+                ? `${t('keno.drawing')} ${revealedCount}/20`
+                : t('keno.wait')}
+            </div>
+          </div>
+        )}
+
+        {recentRounds.length === 0 ? (
+          <p className="text-xs text-gray-500 text-center py-8">{t('keno.noCompletedDraws')}</p>
+        ) : (
+          recentRounds.map((r) => (
+            <div key={r.id} className="py-2 px-1 flex items-center justify-between gap-2">
+              <div className="min-w-[74px]">
+                <div className="flex items-center gap-1">
+                  <FaCheckCircle className="text-[#49b675] flex-shrink-0" size={11} />
+                  <span className="text-[11px] font-mono text-[#6bd492] font-bold">
+                    #{r.round_number}
+                  </span>
+                </div>
+                {r.completed_at && (
+                  <p className="text-[10px] text-gray-500 pl-4 font-mono">
+                    {format(new Date(r.completed_at), 'HH:mm:ss')}
+                  </p>
+                )}
+              </div>
+              <div className="grid grid-cols-10 gap-0.5 flex-1">
+                {(r.drawn_numbers || []).map((n) => {
+                  const isPicked = selectedSet.has(n);
+                  return (
+                    <span
+                      key={n}
+                      className={`h-5 rounded flex items-center justify-center text-[10px] font-bold ${
+                        isPicked
+                          ? 'bg-[#49b675] text-white'
+                          : 'bg-[#1e2b2e] text-gray-300'
+                      }`}
+                    >
+                      {n}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+});
+
+const KenoStatsFeed = memo(function KenoStatsFeed({
+  hotNumbers,
+  coldNumbers,
+  recentCount,
+  selectedSet,
+  onToggle,
+  t,
+}) {
+  return (
+    <div className="p-3 space-y-4 max-h-[620px] overflow-y-auto">
+      <div>
+        <h3 className="text-xs font-bold text-red-400 uppercase tracking-wider mb-2">
+          {t('keno.hotNumbers')} ({t('keno.lastDraws').replace('{count}', recentCount)})
+        </h3>
+        <div className="grid grid-cols-5 gap-1.5">
+          {hotNumbers.map(([num, count]) => (
+            <button
+              key={num}
+              type="button"
+              onClick={() => onToggle(num)}
+              className={`p-1.5 rounded-lg border text-center transition-colors ${
+                selectedSet.has(num)
+                  ? 'bg-[#49b675] border-[#6ee7a0] text-white'
+                  : 'bg-[#182528] border-[#26383c] text-gray-200 hover:border-red-400/60'
+              }`}
+            >
+              <p className="text-sm font-black">{num}</p>
+              <p className="text-[10px] text-gray-400">{count}x</p>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <h3 className="text-xs font-bold text-sky-400 uppercase tracking-wider mb-2">
+          {t('keno.coldNumbers')} ({t('keno.lastDraws').replace('{count}', recentCount)})
+        </h3>
+        <div className="grid grid-cols-5 gap-1.5">
+          {coldNumbers.map(([num, count]) => (
+            <button
+              key={num}
+              type="button"
+              onClick={() => onToggle(num)}
+              className={`p-1.5 rounded-lg border text-center transition-colors ${
+                selectedSet.has(num)
+                  ? 'bg-[#49b675] border-[#6ee7a0] text-white'
+                  : 'bg-[#182528] border-[#26383c] text-gray-200 hover:border-sky-400/60'
+              }`}
+            >
+              <p className="text-sm font-black">{num}</p>
+              <p className="text-[10px] text-gray-400">{count}x</p>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+});
+
 export default function KenoPage() {
   const router = useRouter();
-  const { user, balance, isInitialized, initialize, refreshBalance, updateBalance } = useAuthStore();
+  const { user, balance, isInitialized, initialize, refreshBalance, updateBalance, logout } = useAuthStore();
   const socket = useSocket();
-  const { t } = useLanguage();
+  const { t, lang, changeLang, languages } = useLanguage();
 
   const [loading, setLoading] = useState(true);
   const [currentRound, setCurrentRound] = useState(null);
@@ -346,6 +480,9 @@ export default function KenoPage() {
   const [leftTab, setLeftTab] = useState('game'); // 'game' | 'history'
   const [feedTab, setFeedTab] = useState('all'); // 'all' | 'my' | 'paytable'
   const [rightTab, setRightTab] = useState('results'); // 'results' | 'statistics' | 'leaders'
+  const [mobileTab, setMobileTab] = useState('game'); // 'game' | 'history' | 'results' | 'statistics' | 'leaders'
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showHelpModal, setShowHelpModal] = useState(false);
 
   useEffect(() => { initialize(); }, []);
 
@@ -666,6 +803,24 @@ export default function KenoPage() {
     await submitBatchTickets(queuedTickets, true);
   };
 
+  const stepStake = (delta) => {
+    const base = Number.isFinite(parseFloat(stake)) ? parseFloat(stake) : limits.minStake;
+    const next = Math.min(limits.maxStake, Math.max(limits.minStake, Math.round(base + delta)));
+    setStake(String(next));
+  };
+
+  const doubleStake = () => {
+    const base = Number.isFinite(parseFloat(stake)) && parseFloat(stake) > 0 ? parseFloat(stake) : limits.minStake;
+    const next = Math.min(limits.maxStake, Math.max(limits.minStake, Math.round(base * 2)));
+    setStake(String(next));
+  };
+
+  const setMaxStake = () => {
+    const avail = Math.floor(parseFloat(balance || 0));
+    const next = avail >= limits.minStake ? Math.min(limits.maxStake, avail) : limits.maxStake;
+    setStake(String(next));
+  };
+
   if (!isInitialized || !user) return <PageLoader />;
   if (loading) return <><Navbar /><PageLoader /></>;
 
@@ -682,12 +837,88 @@ export default function KenoPage() {
       className="min-h-screen text-gray-100"
       style={{
         background:
-          'radial-gradient(ellipse 80% 45% at 50% 0%, rgba(44, 150, 96, 0.34), rgba(11, 20, 22, 0.98) 65%), #0b1416',
+          'radial-gradient(ellipse 80% 45% at 50% 0%, rgba(44, 150, 96, 0.24), rgba(6, 12, 13, 0.99) 60%), #060c0d',
       }}
     >
-      <Navbar />
+      {/* Desktop site Navbar */}
+      <div className="hidden lg:block">
+        <Navbar />
+      </div>
 
-      <main className="max-w-[1440px] mx-auto px-3 sm:px-5 py-4">
+      {/* Phone-exact FastKeno Top Bar */}
+      <header className="lg:hidden sticky top-0 z-40 bg-[#081011]/95 border-b border-[#162528] px-3 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <Link href="/games" className="flex flex-col leading-[0.88] font-black italic tracking-tight select-none flex-shrink-0">
+            <span className="text-white text-sm">FAST</span>
+            <span className="text-[#49b675] text-sm">KENO</span>
+          </Link>
+
+          <div className="flex items-center gap-2 bg-[#0d1618] border border-[#223539] rounded-full px-3 py-1 text-[11px] min-w-0">
+            <Link href="/wallet" className="text-gray-200 font-bold whitespace-nowrap hover:text-[#6ee7a0]">
+              {parseFloat(balance || 0).toFixed(0)} <span className="text-[10px] text-gray-400">{t('etb')}</span>
+            </Link>
+            <span className="w-px h-3.5 bg-[#253a3f] flex-shrink-0" />
+            <span className="font-mono text-gray-200 truncate">
+              ID: {currentRound?.round_number || '—'}
+            </span>
+            <FaShieldAlt className="text-[#49b675] flex-shrink-0" size={11} />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((o) => !o)}
+            className="p-1 text-[#49b675] hover:text-[#6ee7a0] flex-shrink-0"
+            aria-label="Menu"
+          >
+            {mobileMenuOpen ? <FaTimes size={20} /> : <FaBars size={21} />}
+          </button>
+        </div>
+
+        {/* Compact mobile navigation drawer */}
+        {mobileMenuOpen && (
+          <div className="mt-2 pt-2 border-t border-[#18292c] space-y-1.5 text-xs">
+            <div className="grid grid-cols-2 gap-1.5">
+              <Link href="/dashboard" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-lg bg-[#101c1e] text-gray-200 font-bold">
+                {t('nav.dashboard')}
+              </Link>
+              <Link href="/games" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-lg bg-[#101c1e] text-gray-200 font-bold">
+                {t('nav.games')}
+              </Link>
+              <Link href="/wallet" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-lg bg-[#101c1e] text-[#6ee7a0] font-bold">
+                {t('nav.wallet')} / {t('keno.deposit')}
+              </Link>
+              <Link href="/profile" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-lg bg-[#101c1e] text-gray-200 font-bold">
+                {t('profile.title')}
+              </Link>
+            </div>
+            <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center gap-1.5">
+                {languages.map((l) => (
+                  <button
+                    key={l.code}
+                    type="button"
+                    onClick={() => { changeLang(l.code); setMobileMenuOpen(false); }}
+                    className={`px-2 py-1 rounded text-[11px] font-bold ${
+                      lang === l.code ? 'bg-[#49b675] text-white' : 'bg-[#101c1e] text-gray-400'
+                    }`}
+                  >
+                    {l.flag} {l.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={logout}
+                className="px-2.5 py-1 rounded bg-red-950/60 text-red-300 font-bold text-[11px]"
+              >
+                {t('nav.logout')}
+              </button>
+            </div>
+          </div>
+        )}
+      </header>
+
+      <main className="max-w-[1440px] mx-auto px-2 sm:px-5 py-1.5 lg:py-4">
         {isAdmin && (
           <div className="mb-4 bg-red-950/50 border border-red-700/50 rounded-xl p-3 flex items-center gap-3">
             <FaShieldAlt className="text-red-400 flex-shrink-0" size={18} />
@@ -702,8 +933,8 @@ export default function KenoPage() {
         {/* 3-Column FastKeno Arena */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
 
-          {/* ═════════ LEFT PANEL: Balance, Bet Slip, Live Feed / History ═════════ */}
-          <section className="lg:col-span-3 bg-[#121c1e]/95 border border-[#243438] rounded-2xl overflow-hidden shadow-xl order-2 lg:order-1">
+          {/* ═════════ LEFT PANEL (Desktop): Balance, Bet Slip, Live Feed / History ═════════ */}
+          <section className="hidden lg:block lg:col-span-3 bg-[#121c1e]/95 border border-[#243438] rounded-2xl overflow-hidden shadow-xl lg:order-1">
             {/* Balance & Draw ID bar */}
             <div className="p-3 bg-[#152124] border-b border-[#223236] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -989,13 +1220,22 @@ export default function KenoPage() {
           </section>
 
           {/* ═════════ CENTER PANEL: FastKeno Stage + 1–80 Board ═════════ */}
-          <section className="lg:col-span-6 bg-[#121c1e]/95 border border-[#243438] rounded-2xl overflow-hidden shadow-xl order-1 lg:order-2">
+          <section className="lg:col-span-6 lg:bg-[#121c1e]/95 lg:border lg:border-[#243438] lg:rounded-2xl overflow-hidden lg:shadow-xl order-1 lg:order-2">
+            {/* Phone Centered Digital Clock */}
+            <div className="lg:hidden text-center font-mono font-bold text-lg text-white tracking-[0.14em] py-1">
+              {isDrawing
+                ? `${String(revealedNumbers.length).padStart(2, '0')} / 20`
+                : currentRound?.status === 'betting'
+                  ? <KenoCountdownValue socket={socket} roundId={currentRound?.id} initialSeconds={initialCountdown} spaced />
+                  : '20 / 20'}
+            </div>
+
             {/* Top Draw Stage with Emerald Sonar Rings */}
             <div
-              className="relative px-4 pt-4 pb-5 border-b border-[#223236] overflow-hidden"
+              className="relative px-3.5 sm:px-4 pt-3 pb-4 lg:pt-4 lg:pb-5 rounded-2xl lg:rounded-none border border-[#1a2e28] lg:border-0 lg:border-b lg:border-[#223236] overflow-hidden mb-2 lg:mb-0"
               style={{
                 background:
-                  'radial-gradient(circle at 50% 45%, rgba(73, 182, 117, 0.24), rgba(15, 25, 28, 0.96) 72%)',
+                  'radial-gradient(circle at 50% 45%, rgba(73, 182, 117, 0.24), rgba(11, 20, 22, 0.96) 72%)',
               }}
             >
               {/* Concentric sonar rings */}
@@ -1005,8 +1245,18 @@ export default function KenoPage() {
                 <div className="w-72 h-72 rounded-full border border-emerald-400/15 absolute" />
               </div>
 
-              {/* Logo + Counter Row */}
-              <div className="relative z-10 flex items-center justify-between mb-4">
+              {/* Phone help (?) icon in top-right */}
+              <button
+                type="button"
+                onClick={() => setShowHelpModal(true)}
+                className="lg:hidden absolute top-2.5 right-3 z-20 text-[#52c97e] hover:text-white font-black text-sm w-6 h-6 flex items-center justify-center"
+                aria-label="Paytable"
+              >
+                ?
+              </button>
+
+              {/* Desktop Logo + Counter Row */}
+              <div className="hidden lg:flex relative z-10 items-center justify-between mb-4">
                 <div className="flex items-center gap-2 text-xs">
                   {currentRound?.status === 'betting' ? (
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0d1719]/80 border border-emerald-500/40 text-[#6ee7a0] font-bold">
@@ -1038,8 +1288,8 @@ export default function KenoPage() {
                 </div>
               </div>
 
-              {/* Drawn Balls Stage (2 rows of 10, plus large center ball when drawing) */}
-              <div className="relative z-10 min-h-[110px] flex flex-col items-center justify-center gap-3">
+              {/* Drawn Balls Stage (or phone 3-ball radar prompt when idle) */}
+              <div className="relative z-10 min-h-[82px] lg:min-h-[110px] flex flex-col items-center justify-center gap-2 lg:gap-3">
                 <div className="flex items-center justify-center">
                   <AnimatePresence mode="wait">
                     {latestBall !== null && (
@@ -1049,23 +1299,49 @@ export default function KenoPage() {
                 </div>
 
                 {trailBalls.length > 0 ? (
-                  <div className="grid grid-cols-10 gap-1.5 sm:gap-2">
+                  <div className="grid grid-cols-10 gap-1 sm:gap-2">
                     {trailBalls.map((num) => (
                       <KenoBall key={num} number={num} isHit={selectedSet.has(num)} />
                     ))}
                   </div>
                 ) : (
                   latestBall === null && (
-                    <p className="text-xs text-gray-400 py-4">
-                      {t('keno.pickInstructions').replace('{max}', limits.maxSpots)}
-                    </p>
+                    <>
+                      {/* Phone 3-ball cluster + Choose 10 numbers / From 1 to 80 */}
+                      <div className="lg:hidden w-full flex items-center gap-4 px-2 py-1">
+                        <div className="relative w-24 h-20 flex-shrink-0 select-none">
+                          <div className="absolute top-0 left-1 w-7 h-7 rounded-full bg-[radial-gradient(circle_at_30%_28%,#475569,#16222f_70%,#070d14)] border border-slate-500/40 flex items-center justify-center text-[10px] font-black text-gray-200">
+                            80
+                          </div>
+                          <div className="absolute top-0 left-9 w-9 h-9 rounded-full bg-[radial-gradient(circle_at_30%_28%,#475569,#16222f_70%,#070d14)] border border-slate-500/40 flex items-center justify-center text-xs font-black text-gray-200">
+                            10
+                          </div>
+                          <div className="absolute bottom-0 left-0 w-12 h-12 rounded-full bg-[radial-gradient(circle_at_30%_28%,#4ade80,#15803d_70%,#052e16)] ring-2 ring-[#49b675]/60 flex items-center justify-center text-xl font-black text-white shadow-[0_0_16px_rgba(73,182,117,0.4)]">
+                            1
+                          </div>
+                        </div>
+                        <div className="text-left">
+                          <p className="text-base font-black text-white leading-tight">
+                            {t('keno.chooseNumbers').replace('{max}', limits.maxSpots)}
+                          </p>
+                          <p className="text-xs font-bold text-[#49b675] mt-1">
+                            {t('keno.from1To80')}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Desktop prompt */}
+                      <p className="hidden lg:block text-xs text-gray-400 py-4">
+                        {t('keno.pickInstructions').replace('{max}', limits.maxSpots)}
+                      </p>
+                    </>
                   )
                 )}
               </div>
             </div>
 
             {/* 1–80 Number Board (10 columns × 8 rows) */}
-            <div className="p-3 sm:p-4 bg-[#111a1c]">
+            <div className="p-1 sm:p-2 lg:p-4 bg-transparent lg:bg-[#111a1c]">
               <div className="grid grid-cols-10 gap-1">
                 {BOARD_NUMBERS.map((num) => (
                   <KenoBoardCell
@@ -1080,8 +1356,8 @@ export default function KenoPage() {
                 ))}
               </div>
 
-              {/* Legend */}
-              <div className="flex flex-wrap items-center justify-between gap-3 mt-3 pt-2.5 border-t border-[#1e2c2f] text-[11px] text-gray-400">
+              {/* Desktop Legend */}
+              <div className="hidden lg:flex flex-wrap items-center justify-between gap-3 mt-3 pt-2.5 border-t border-[#1e2c2f] text-[11px] text-gray-400">
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="flex items-center gap-1.5">
                     <span className="w-3 h-3 rounded bg-[#49b675] inline-block" /> {t('keno.selected')}
@@ -1103,10 +1379,278 @@ export default function KenoPage() {
                 </div>
               </div>
             </div>
+
+            {/* ═════════ PHONE-EXACT BET STEPPER + BET BUTTON + 5-TAB BAR ═════════ */}
+            <div className="lg:hidden mt-2 space-y-2.5">
+              {/* Stepper row: -  20  +  |  X2  |  MAX */}
+              <div className="bg-[#0e1719] border border-[#1a292d] rounded-xl px-2 py-1.5 flex items-center justify-between gap-1.5">
+                <div className="flex items-center flex-1 justify-between">
+                  <button
+                    type="button"
+                    onClick={() => stepStake(-10)}
+                    className="w-10 h-9 rounded-lg flex items-center justify-center text-2xl font-bold text-gray-300 active:scale-90"
+                    aria-label="Decrease stake"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    min={limits.minStake}
+                    max={limits.maxStake}
+                    value={stake}
+                    onChange={(e) => setStake(e.target.value)}
+                    className="w-20 text-center bg-transparent text-lg font-black text-white outline-none"
+                    aria-label="Stake amount"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => stepStake(10)}
+                    className="w-10 h-9 rounded-lg flex items-center justify-center text-2xl font-bold text-gray-300 active:scale-90"
+                    aria-label="Increase stake"
+                  >
+                    +
+                  </button>
+                </div>
+
+                <span className="w-px h-7 bg-[#1d2e32]" />
+
+                <button
+                  type="button"
+                  onClick={doubleStake}
+                  className="px-3.5 py-2 rounded-lg text-xs font-black text-white hover:bg-[#172528] active:scale-95"
+                >
+                  X2
+                </button>
+                <span className="w-px h-7 bg-[#1d2e32]" />
+                <button
+                  type="button"
+                  onClick={setMaxStake}
+                  className="px-3.5 py-2 rounded-lg text-xs font-black text-[#49b675] hover:bg-[#172528] active:scale-95"
+                >
+                  {t('keno.maxBtn')}
+                </button>
+              </div>
+
+              {/* Compact spot/quick-pick/queue helper line */}
+              <div className="flex items-center justify-between px-1 text-[11px] text-gray-400">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-gray-200">{spots}/{limits.maxSpots}</span>
+                  <button
+                    type="button"
+                    onClick={handleQuickPick}
+                    className="text-[#52c97e] font-bold flex items-center gap-1"
+                  >
+                    <FaRandom size={10} /> {t('keno.pick')}
+                  </button>
+                  {spots > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedNumbers([])}
+                      className="text-gray-400 hover:text-red-400 flex items-center gap-1"
+                    >
+                      <FaTrash size={10} />
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  <label className="flex items-center gap-1 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={keepNumbers}
+                      onChange={(e) => setKeepNumbers(e.target.checked)}
+                      className="accent-[#49b675]"
+                    />
+                    <span>{t('keno.keepNumbers')}</span>
+                  </label>
+                  {spots > 0 && (
+                    <button
+                      type="button"
+                      disabled={isAdmin || queuedTickets.length >= 20}
+                      onClick={handleAddToQueue}
+                      className="text-[#6ee7a0] font-bold disabled:opacity-40"
+                    >
+                      {t('keno.addQueue')}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Full-width BET button */}
+              <button
+                type="button"
+                disabled={placing || isAdmin || currentRound?.status !== 'betting' || (spots === 0 && queuedTickets.length === 0)}
+                onClick={spots === 0 && queuedTickets.length > 0 ? handlePlaceQueue : handlePlaceBet}
+                className={`w-full py-3.5 rounded-xl font-black text-lg tracking-wider transition-colors ${
+                  spots > 0 && currentRound?.status === 'betting' && !isAdmin
+                    ? 'bg-[#49b675] hover:bg-[#3ca366] text-white'
+                    : 'bg-[#152d1f] text-gray-200 opacity-85'
+                } disabled:cursor-not-allowed`}
+              >
+                {currentRound?.status !== 'betting'
+                  ? t('keno.drawingInProgress')
+                  : placing
+                    ? t('keno.placingTicket')
+                    : spots === 0 && queuedTickets.length > 0
+                      ? `${t('keno.placeAll')} (${queuedTickets.length})`
+                      : t('keno.betBtn')}
+              </button>
+
+              {/* Queued tickets chip box on mobile */}
+              {queuedTickets.length > 0 && (
+                <div className="bg-[#0e1618] border border-[#24383c] rounded-xl p-2.5 space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-[#6ee7a0]">{t('keno.queued')} ({queuedTickets.length})</span>
+                    <button type="button" onClick={() => setQueuedTickets([])} className="text-gray-400 hover:text-red-400 font-semibold">
+                      {t('keno.clearQueue')}
+                    </button>
+                  </div>
+                  <div className="space-y-1 max-h-24 overflow-y-auto">
+                    {queuedTickets.map((item) => (
+                      <div key={item.id} className="flex items-center justify-between gap-2 text-[11px] bg-[#162225] rounded px-2 py-1">
+                        <span className="text-gray-200 font-mono truncate">{item.numbers.join(', ')}</span>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <span className="text-[#52c97e] font-bold">{item.stake}</span>
+                          <button type="button" onClick={() => handleRemoveFromQueue(item.id)} className="text-gray-400 hover:text-red-400 font-bold">×</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {spots > 0 && (
+                    <button
+                      type="button"
+                      disabled={placing || isAdmin || currentRound?.status !== 'betting'}
+                      onClick={handlePlaceQueue}
+                      className="w-full py-2 rounded-lg bg-emerald-600 text-white font-black text-xs disabled:opacity-40"
+                    >
+                      {t('keno.placeAll')} ({queuedTickets.length}) · {queuedTickets.reduce((s, item) => s + item.stake, 0).toFixed(0)} {t('etb')}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Single-row 5-tab bar: GAME | HISTORY | RESULTS | STATISTICS | CROWN */}
+              <div className="pt-1">
+                <div className="flex items-center justify-between border-b border-[#1b2a2e] text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setMobileTab('game')}
+                    className={`py-2.5 px-1.5 flex items-center gap-1 border-b-2 transition-colors ${
+                      mobileTab === 'game' ? 'text-white border-[#49b675]' : 'text-gray-400 border-transparent'
+                    }`}
+                  >
+                    <FaPlay size={9} className="text-[#49b675]" /> {t('keno.gameTab')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileTab('history')}
+                    className={`py-2.5 px-1.5 flex items-center gap-1 border-b-2 transition-colors ${
+                      mobileTab === 'history' ? 'text-white border-[#49b675]' : 'text-gray-400 border-transparent'
+                    }`}
+                  >
+                    <FaHistory size={10} /> {t('keno.historyTab')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileTab('results')}
+                    className={`py-2.5 px-1.5 flex items-center gap-1 border-b-2 transition-colors ${
+                      mobileTab === 'results' ? 'text-white border-[#49b675]' : 'text-gray-400 border-transparent'
+                    }`}
+                  >
+                    <FaCheckCircle size={10} className="text-[#49b675]" /> {t('keno.resultsTab')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileTab('statistics')}
+                    className={`py-2.5 px-1.5 flex items-center gap-1 border-b-2 transition-colors ${
+                      mobileTab === 'statistics' ? 'text-white border-[#49b675]' : 'text-gray-400 border-transparent'
+                    }`}
+                  >
+                    <FaChartBar size={10} /> {t('keno.statisticsTab')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileTab('leaders')}
+                    className={`py-2.5 px-2 flex items-center justify-center border-b-2 transition-colors ${
+                      mobileTab === 'leaders' ? 'text-[#52c97e] border-[#49b675]' : 'text-[#52c97e]/80 border-transparent'
+                    }`}
+                    aria-label={t('keno.leadersTab')}
+                  >
+                    <FaCrown size={14} />
+                  </button>
+                </div>
+
+                {mobileTab === 'game' && (
+                  <div className="pt-2.5 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs px-1">
+                      <button
+                        type="button"
+                        onClick={() => setFeedTab('all')}
+                        className={`font-bold ${feedTab === 'all' ? 'text-white' : 'text-gray-400'}`}
+                      >
+                        {t('keno.allTab')} <span className="text-[#52c97e] ml-0.5">{currentRound?.total_tickets || liveTickets.length}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFeedTab('my')}
+                        className={`font-bold ${feedTab === 'my' ? 'text-white' : 'text-gray-400'}`}
+                      >
+                        {t('keno.myTicketsTab')} <span className="text-[#52c97e] ml-0.5">{myTickets.length}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFeedTab('paytable')}
+                        className={`font-bold ${feedTab === 'paytable' ? 'text-white' : 'text-gray-400'}`}
+                      >
+                        {t('keno.paytableTab')}
+                      </button>
+                    </div>
+                    <KenoTicketFeed
+                      feedTab={feedTab}
+                      liveTickets={liveTickets}
+                      myTickets={myTickets}
+                      paytable={paytable}
+                      drawnSet={drawnSet}
+                      currentRoundId={currentRound?.id}
+                      playerId={user.player_id}
+                      t={t}
+                    />
+                  </div>
+                )}
+
+                {mobileTab === 'history' && (
+                  <KenoHistoryFeed myTickets={myTickets} t={t} />
+                )}
+
+                {mobileTab === 'results' && (
+                  <KenoResultsFeed
+                    currentRound={currentRound}
+                    revealedCount={revealedNumbers.length}
+                    recentRounds={recentRounds}
+                    selectedSet={selectedSet}
+                    t={t}
+                  />
+                )}
+
+                {mobileTab === 'statistics' && (
+                  <KenoStatsFeed
+                    hotNumbers={hotNumbers}
+                    coldNumbers={coldNumbers}
+                    recentCount={recentRounds.length}
+                    selectedSet={selectedSet}
+                    onToggle={toggleNumber}
+                    t={t}
+                  />
+                )}
+
+                {mobileTab === 'leaders' && (
+                  <KenoLeadersFeed leaders={leaders} t={t} />
+                )}
+              </div>
+            </div>
           </section>
 
-          {/* ═════════ RIGHT PANEL: RESULTS | STATISTICS | LEADERS ═════════ */}
-          <section className="lg:col-span-3 bg-[#121c1e]/95 border border-[#243438] rounded-2xl overflow-hidden shadow-xl order-3">
+          {/* ═════════ RIGHT PANEL (Desktop): RESULTS | STATISTICS | LEADERS ═════════ */}
+          <section className="hidden lg:block lg:col-span-3 bg-[#121c1e]/95 border border-[#243438] rounded-2xl overflow-hidden shadow-xl lg:order-3">
             {/* Right Panel Tabs */}
             <div className="grid grid-cols-3 border-b border-[#223236] text-[11px] font-bold">
               <button
@@ -1145,120 +1689,24 @@ export default function KenoPage() {
             </div>
 
             {rightTab === 'results' && (
-              <div className="p-2.5">
-                <div className="flex items-center justify-between text-[11px] text-gray-400 px-2 pb-2 border-b border-[#1f2e32]">
-                  <span>{t('keno.drawId')}</span>
-                  <span>{t('keno.combination')}</span>
-                </div>
-
-                <div className="divide-y divide-[#1d2b2e] max-h-[600px] overflow-y-auto pr-0.5">
-                  {/* Current active round WAIT row */}
-                  {currentRound && currentRound.status !== 'completed' && (
-                    <div className="py-2 px-1.5 flex items-center justify-between gap-2 bg-[#162326]/60">
-                      <div className="flex items-center gap-1.5 min-w-[72px]">
-                        <FaCheckCircle className="text-[#49b675] flex-shrink-0" size={12} />
-                        <span className="text-xs font-mono text-[#6bd492] font-bold">
-                          #{currentRound.round_number}
-                        </span>
-                      </div>
-                      <div className="flex-1 bg-[#1e2d31] rounded py-1 text-center text-[11px] font-bold text-gray-200 tracking-wider">
-                        {currentRound.status === 'drawing'
-                          ? `${t('keno.drawing')} ${revealedNumbers.length}/20`
-                          : t('keno.wait')}
-                      </div>
-                    </div>
-                  )}
-
-                  {recentRounds.length === 0 ? (
-                    <p className="text-xs text-gray-500 text-center py-8">{t('keno.noCompletedDraws')}</p>
-                  ) : (
-                    recentRounds.map((r) => (
-                      <div key={r.id} className="py-2 px-1 flex items-center justify-between gap-2">
-                        <div className="min-w-[74px]">
-                          <div className="flex items-center gap-1">
-                            <FaCheckCircle className="text-[#49b675] flex-shrink-0" size={11} />
-                            <span className="text-[11px] font-mono text-[#6bd492] font-bold">
-                              #{r.round_number}
-                            </span>
-                          </div>
-                          {r.completed_at && (
-                            <p className="text-[10px] text-gray-500 pl-4 font-mono">
-                              {format(new Date(r.completed_at), 'HH:mm:ss')}
-                            </p>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-10 gap-0.5 flex-1">
-                          {(r.drawn_numbers || []).map((n) => {
-                            const isPicked = selectedSet.has(n);
-                            return (
-                              <span
-                                key={n}
-                                className={`h-5 rounded flex items-center justify-center text-[10px] font-bold ${
-                                  isPicked
-                                    ? 'bg-[#49b675] text-white'
-                                    : 'bg-[#1e2b2e] text-gray-300'
-                                }`}
-                              >
-                                {n}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
+              <KenoResultsFeed
+                currentRound={currentRound}
+                revealedCount={revealedNumbers.length}
+                recentRounds={recentRounds}
+                selectedSet={selectedSet}
+                t={t}
+              />
             )}
 
             {rightTab === 'statistics' && (
-              <div className="p-3 space-y-4 max-h-[620px] overflow-y-auto">
-                <div>
-                  <h3 className="text-xs font-bold text-red-400 uppercase tracking-wider mb-2">
-                    {t('keno.hotNumbers')} ({t('keno.lastDraws').replace('{count}', recentRounds.length)})
-                  </h3>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {hotNumbers.map(([num, count]) => (
-                      <button
-                        key={num}
-                        type="button"
-                        onClick={() => toggleNumber(num)}
-                        className={`p-1.5 rounded-lg border text-center transition-colors ${
-                          selectedSet.has(num)
-                            ? 'bg-[#49b675] border-[#6ee7a0] text-white'
-                            : 'bg-[#182528] border-[#26383c] text-gray-200 hover:border-red-400/60'
-                        }`}
-                      >
-                        <p className="text-sm font-black">{num}</p>
-                        <p className="text-[10px] text-gray-400">{count}x</p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <h3 className="text-xs font-bold text-sky-400 uppercase tracking-wider mb-2">
-                    {t('keno.coldNumbers')} ({t('keno.lastDraws').replace('{count}', recentRounds.length)})
-                  </h3>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {coldNumbers.map(([num, count]) => (
-                      <button
-                        key={num}
-                        type="button"
-                        onClick={() => toggleNumber(num)}
-                        className={`p-1.5 rounded-lg border text-center transition-colors ${
-                          selectedSet.has(num)
-                            ? 'bg-[#49b675] border-[#6ee7a0] text-white'
-                            : 'bg-[#182528] border-[#26383c] text-gray-200 hover:border-sky-400/60'
-                        }`}
-                      >
-                        <p className="text-sm font-black">{num}</p>
-                        <p className="text-[10px] text-gray-400">{count}x</p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
+              <KenoStatsFeed
+                hotNumbers={hotNumbers}
+                coldNumbers={coldNumbers}
+                recentCount={recentRounds.length}
+                selectedSet={selectedSet}
+                onToggle={toggleNumber}
+                t={t}
+              />
             )}
 
             {rightTab === 'leaders' && (
@@ -1267,6 +1715,37 @@ export default function KenoPage() {
           </section>
         </div>
       </main>
+
+      {/* Paytable / Help Modal triggered by mobile ? icon */}
+      {showHelpModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setShowHelpModal(false)}>
+          <div
+            className="bg-[#111c1e] border border-[#273d42] rounded-2xl max-w-md w-full max-h-[80vh] overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-[#203236] flex items-center justify-between">
+              <h3 className="font-black text-white text-sm">{t('keno.payoutMultipliers')}</h3>
+              <button type="button" onClick={() => setShowHelpModal(false)} className="text-gray-400 hover:text-white">
+                <FaTimes size={16} />
+              </button>
+            </div>
+            <div className="p-3 overflow-y-auto space-y-2">
+              {Object.entries(paytable).map(([sp, map]) => (
+                <div key={sp} className="bg-[#172225] border border-[#243438] rounded-lg p-2">
+                  <p className="text-xs font-bold text-white mb-1">{sp} {Number(sp) === 1 ? t('keno.spot') : t('keno.spots')}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(map).map(([hit, mult]) => (
+                      <span key={hit} className="text-[11px] bg-[#0e1618] border border-[#233236] rounded px-1.5 py-0.5 text-gray-300">
+                        {hit} {Number(hit) > 1 ? t('keno.hits') : t('keno.hit')} → <span className="text-[#52c97e] font-bold">{mult}x</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -210,6 +210,10 @@ const am = {
     queued: 'በወረፋ ላይ',
     clearQueue: 'አጽዳ',
     keepNumbers: 'ቁጥሮችን አቆይ',
+    chooseNumbers: 'እስከ {max} ቁጥሮችን ይምረጡ',
+    from1To80: 'ከ1 እስከ 80',
+    betBtn: 'ይወዳደሩ',
+    maxBtn: 'ከፍተኛ',
   },
 
   // Rooms

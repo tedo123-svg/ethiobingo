@@ -210,6 +210,10 @@ const en = {
     queued: 'Queued',
     clearQueue: 'Clear',
     keepNumbers: 'Keep numbers',
+    chooseNumbers: 'Choose {max} numbers',
+    from1To80: 'From 1 to 80',
+    betBtn: 'BET',
+    maxBtn: 'MAX',
   },
 
   // Rooms
