@@ -65,7 +65,7 @@ export default function WalletPage() {
   // Deposit modal state
   const [showDeposit, setShowDeposit] = useState(false);
   const [depositStep, setDepositStep] = useState(1);
-  const [depositForm, setDepositForm] = useState({ agent_id: '', amount: '', payment_method: 'TeleBirr', payment_reference: '' });
+  const [depositForm, setDepositForm] = useState({ agent_id: '', amount: '', payment_method: 'TeleBirr' });
   const [receiptFile, setReceiptFile] = useState(null);
   const [receiptPreview, setReceiptPreview] = useState(null);
   const [submittingDeposit, setSubmittingDeposit] = useState(false);
@@ -216,16 +216,12 @@ export default function WalletPage() {
     if (!depositForm.agent_id || !depositForm.amount) {
       toast.error('Select an agent and enter amount'); return;
     }
-    if (!depositForm.payment_reference.trim()) {
-      toast.error('Please enter your transaction reference number'); return;
-    }
     setSubmittingDeposit(true);
     try {
       const formData = new FormData();
       formData.append('agent_id', depositForm.agent_id);
       formData.append('amount', depositForm.amount);
       formData.append('payment_method', 'TeleBirr');
-      formData.append('payment_reference', depositForm.payment_reference.trim());
       if (receiptFile) {
         formData.append('receipt', receiptFile);
       }
@@ -237,7 +233,7 @@ export default function WalletPage() {
         toast.success('Deposit request submitted! Agent will review shortly.');
         setShowDeposit(false);
         setDepositStep(1);
-        setDepositForm({ agent_id: '', amount: '', payment_method: 'TeleBirr', payment_reference: '' });
+        setDepositForm({ agent_id: '', amount: '', payment_method: 'TeleBirr' });
         setSelectedAgent(null);
         clearReceipt();
         loadAll();
@@ -438,7 +434,7 @@ export default function WalletPage() {
       </main>
 
       {/* ===== DEPOSIT MODAL ===== */}
-      <Modal isOpen={showDeposit} onClose={() => { setShowDeposit(false); setDepositStep(1); clearReceipt(); setSelectedAgent(null); setDepositForm({ agent_id: '', amount: '', payment_method: 'TeleBirr', payment_reference: '' }); }} title="Deposit Funds" maxWidth="max-w-lg">
+      <Modal isOpen={showDeposit} onClose={() => { setShowDeposit(false); setDepositStep(1); clearReceipt(); setSelectedAgent(null); setDepositForm({ agent_id: '', amount: '', payment_method: 'TeleBirr' }); }} title="Deposit Funds" maxWidth="max-w-lg">
         {depositStep === 1 && (
           <div className="space-y-5">
             <p className="text-sm text-gray-400">
@@ -515,17 +511,6 @@ export default function WalletPage() {
                   Include your Player ID: <span className="text-white font-bold">{user.player_id}</span>
                 </p>
               </div>
-            </div>
-
-            <div>
-              <label className="label">Transaction Reference / Receipt Number</label>
-              <input
-                type="text" placeholder="Enter the reference from your transaction"
-                value={depositForm.payment_reference}
-                onChange={(e) => setDepositForm({ ...depositForm, payment_reference: e.target.value })}
-                className="input-field"
-              />
-              <p className="text-xs text-gray-500 mt-1">Required for verification</p>
             </div>
 
             <div>
