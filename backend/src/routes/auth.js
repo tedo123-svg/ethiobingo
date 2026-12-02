@@ -181,7 +181,7 @@ router.post('/register', async (req, res, next) => {
           player_id: playerId,
           full_name: full_name.trim(),
           phone_number,
-          email: email.toLowerCase(),
+          email: email || null,
           role: 'player',
           is_kyc_verified: false,
           avatar_url: null,
