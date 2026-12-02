@@ -114,16 +114,12 @@ router.post('/send-otp', async (req, res, next) => {
 // POST /api/auth/register
 router.post('/register', async (req, res, next) => {
   try {
-    const { full_name, email, password } = req.body;
+    const { full_name, password } = req.body;
     const phone_number = normalizePhone(req.body.phone_number);
+    const email = req.body.email ? req.body.email.toLowerCase().trim() : null;
 
-    if (!full_name || !phone_number || !email || !password) {
+    if (!full_name || !phone_number || !password) {
       return res.status(400).json({ success: false, message: 'All fields are required' });
-    }
-
-    // Basic email format check
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return res.status(400).json({ success: false, message: 'Invalid email address' });
     }
 
     // Password strength
@@ -137,10 +133,12 @@ router.post('/register', async (req, res, next) => {
       return res.status(409).json({ success: false, message: 'Phone number already registered' });
     }
 
-    // Check if email already registered
-    const existingEmail = await query('SELECT id FROM users WHERE email = $1', [email.toLowerCase()]);
-    if (existingEmail.rows.length > 0) {
-      return res.status(409).json({ success: false, message: 'Email address already registered' });
+    // Check if email already registered (only if email provided)
+    if (email) {
+      const existingEmail = await query('SELECT id FROM users WHERE email = $1', [email]);
+      if (existingEmail.rows.length > 0) {
+        return res.status(409).json({ success: false, message: 'Email address already registered' });
+      }
     }
 
     const passwordHash = await bcrypt.hash(password, parseInt(process.env.BCRYPT_ROUNDS) || 12);
