@@ -16,6 +16,7 @@ const withdrawalRoutes = require('./routes/withdrawals');
 const roomRoutes = require('./routes/rooms');
 const adminRoutes = require('./routes/admin');
 const profileRoutes = require('./routes/profile');
+const kenoRoutes = require('./routes/keno');
 const errorHandler = require('./middleware/errorHandler');
 const initializeSocket = require('./game/socketHandler');
 const { query } = require('./database/db');
@@ -63,7 +64,8 @@ const io = new Server(server, {
   pingInterval: 25000,
 });
 
-initializeSocket(io);
+const { kenoManager } = initializeSocket(io);
+app.set('kenoManager', kenoManager);
 
 // =============================================
 // MIDDLEWARE
@@ -126,6 +128,7 @@ app.use('/api/withdrawals', withdrawalRoutes);
 app.use('/api/rooms', roomRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/profile', profileRoutes);
+app.use('/api/keno', kenoRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

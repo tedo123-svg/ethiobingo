@@ -1,0 +1,505 @@
+const { query, withTransaction } = require('../database/db');
+const {
+  KENO_MIN_STAKE,
+  KENO_MAX_STAKE,
+  KENO_MAX_SPOTS,
+  KENO_DRAW_COUNT,
+  KENO_ROUND_DURATION_SECONDS,
+  KENO_PAYTABLE,
+  drawKenoNumbers,
+  validateKenoSelection,
+  evaluateKenoTicket,
+} = require('../utils/kenoEngine');
+const { debitWallet, creditWallet } = require('../utils/walletService');
+
+const DRAW_REVEAL_INTERVAL_MS = 600;
+const POST_DRAW_PAUSE_MS = 5000;
+
+/**
+ * KenoManager: runs continuous scheduled 3-minute live Keno rounds (1-80, pick 1-10, draw 20).
+ */
+class KenoManager {
+  constructor(io) {
+    this.io = io;
+    this.currentRound = null;
+    this.revealedNumbers = [];
+    this.countdownTimer = null;
+    this.drawTimers = [];
+    this.ready = this.init().catch((err) => {
+      console.error('[KenoManager] Initialization failed:', err.message);
+    });
+  }
+
+  async ensureTables() {
+    await query(`
+      CREATE TABLE IF NOT EXISTS keno_rounds (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        round_number SERIAL UNIQUE,
+        status VARCHAR(20) DEFAULT 'betting' CHECK (status IN ('betting','drawing','completed','cancelled')),
+        betting_ends_at TIMESTAMP NOT NULL,
+        drawn_numbers INTEGER[] DEFAULT '{}',
+        total_tickets INTEGER DEFAULT 0,
+        total_staked DECIMAL(12,2) DEFAULT 0.00,
+        total_payout DECIMAL(12,2) DEFAULT 0.00,
+        is_demo BOOLEAN DEFAULT FALSE,
+        started_at TIMESTAMP,
+        completed_at TIMESTAMP,
+        created_at TIMESTAMP DEFAULT NOW(),
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_keno_rounds_status ON keno_rounds(status);
+      CREATE INDEX IF NOT EXISTS idx_keno_rounds_created ON keno_rounds(created_at);
+
+      CREATE TABLE IF NOT EXISTS keno_tickets (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        round_id UUID NOT NULL REFERENCES keno_rounds(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL REFERENCES users(id),
+        selected_numbers INTEGER[] NOT NULL,
+        spots INTEGER NOT NULL CHECK (spots >= 1 AND spots <= 10),
+        stake DECIMAL(12,2) NOT NULL CHECK (stake >= 10 AND stake <= 5000),
+        matched_numbers INTEGER[] DEFAULT '{}',
+        matches_count INTEGER DEFAULT 0,
+        multiplier DECIMAL(10,2) DEFAULT 0.00,
+        payout DECIMAL(12,2) DEFAULT 0.00,
+        status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending','won','lost','refunded')),
+        wallet_transaction_id UUID REFERENCES wallet_transactions(id),
+        payout_transaction_id UUID REFERENCES wallet_transactions(id),
+        is_demo BOOLEAN DEFAULT FALSE,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_keno_tickets_round ON keno_tickets(round_id);
+      CREATE INDEX IF NOT EXISTS idx_keno_tickets_user ON keno_tickets(user_id);
+      CREATE INDEX IF NOT EXISTS idx_keno_tickets_created ON keno_tickets(created_at);
+    `);
+  }
+
+  async init() {
+    await this.ensureTables();
+    await this.recoverInterruptedRounds();
+    await this.startOrResumeRound();
+  }
+
+  async recoverInterruptedRounds() {
+    const stale = await query(
+      `SELECT id, round_number, status, is_demo
+       FROM keno_rounds
+       WHERE status = 'drawing' OR (status = 'betting' AND betting_ends_at <= NOW())`
+    );
+
+    for (const r of stale.rows) {
+      await withTransaction(async (client) => {
+        const locked = await client.query(
+          "SELECT id, status, is_demo FROM keno_rounds WHERE id = $1 AND status IN ('betting','drawing') FOR UPDATE",
+          [r.id]
+        );
+        if (locked.rows.length === 0) return;
+
+        const tickets = await client.query(
+          "SELECT id, user_id, stake, is_demo FROM keno_tickets WHERE round_id = $1 AND status = 'pending' FOR UPDATE",
+          [r.id]
+        );
+
+        for (const t of tickets.rows) {
+          await creditWallet(client, {
+            userId: t.user_id,
+            amount: parseFloat(t.stake),
+            type: 'refund',
+            referenceId: t.id,
+            referenceType: 'keno_ticket',
+            description: `Keno Round #${r.round_number} cancelled (server restart refund)`,
+            isDemo: t.is_demo,
+          });
+          await client.query(
+            "UPDATE keno_tickets SET status = 'refunded' WHERE id = $1",
+            [t.id]
+          );
+        }
+
+        await client.query(
+          "UPDATE keno_rounds SET status = 'cancelled', completed_at = NOW(), updated_at = NOW() WHERE id = $1",
+          [r.id]
+        );
+      });
+    }
+  }
+
+  clearTimers() {
+    if (this.countdownTimer) {
+      clearInterval(this.countdownTimer);
+      this.countdownTimer = null;
+    }
+    for (const t of this.drawTimers) clearTimeout(t);
+    this.drawTimers = [];
+  }
+
+  getRemainingSeconds(round = this.currentRound) {
+    if (!round || round.status !== 'betting' || !round.betting_ends_at) return 0;
+    const ms = new Date(round.betting_ends_at).getTime() - Date.now();
+    return Math.max(0, Math.ceil(ms / 1000));
+  }
+
+  async startOrResumeRound() {
+    this.clearTimers();
+    this.revealedNumbers = [];
+
+    const existing = await query(
+      "SELECT * FROM keno_rounds WHERE status = 'betting' AND betting_ends_at > NOW() ORDER BY created_at DESC LIMIT 1"
+    );
+
+    if (existing.rows.length > 0) {
+      this.currentRound = existing.rows[0];
+    } else {
+      const isDemo = process.env.DEMO_MODE === 'true';
+      const created = await query(
+        `INSERT INTO keno_rounds (status, betting_ends_at, is_demo)
+         VALUES ('betting', NOW() + ($1 || ' seconds')::interval, $2)
+         RETURNING *`,
+        [KENO_ROUND_DURATION_SECONDS, isDemo]
+      );
+      this.currentRound = created.rows[0];
+    }
+
+    this.io.to('keno').emit('keno:new_round', {
+      round: this.formatRoundSummary(this.currentRound),
+      remainingSeconds: this.getRemainingSeconds(this.currentRound),
+    });
+
+    this.countdownTimer = setInterval(() => {
+      const remaining = this.getRemainingSeconds(this.currentRound);
+      this.io.to('keno').emit('keno:countdown', {
+        roundId: this.currentRound.id,
+        roundNumber: this.currentRound.round_number,
+        remainingSeconds: remaining,
+      });
+      if (remaining <= 0) {
+        clearInterval(this.countdownTimer);
+        this.countdownTimer = null;
+        this.runDraw(this.currentRound.id).catch((err) => {
+          console.error('[KenoManager] Draw error:', err.message);
+          setTimeout(() => this.startOrResumeRound().catch(() => {}), 3000);
+        });
+      }
+    }, 1000);
+  }
+
+  async runDraw(roundId) {
+    const drawnNumbers = drawKenoNumbers();
+
+    const updatedRound = await withTransaction(async (client) => {
+      const res = await client.query(
+        `UPDATE keno_rounds
+         SET status = 'drawing',
+             drawn_numbers = $1,
+             started_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $2 AND status = 'betting'
+         RETURNING *`,
+        [drawnNumbers, roundId]
+      );
+      return res.rows[0] || null;
+    });
+
+    if (!updatedRound) {
+      await this.startOrResumeRound();
+      return;
+    }
+
+    this.currentRound = updatedRound;
+    this.revealedNumbers = [];
+
+    this.io.to('keno').emit('keno:drawing_started', {
+      roundId: updatedRound.id,
+      roundNumber: updatedRound.round_number,
+      totalTickets: updatedRound.total_tickets,
+      totalStaked: parseFloat(updatedRound.total_staked || 0),
+    });
+
+    drawnNumbers.forEach((num, idx) => {
+      const timer = setTimeout(() => {
+        this.revealedNumbers = [...this.revealedNumbers, num];
+        this.io.to('keno').emit('keno:ball_drawn', {
+          roundId: updatedRound.id,
+          roundNumber: updatedRound.round_number,
+          number: num,
+          index: idx + 1,
+          total: KENO_DRAW_COUNT,
+          drawnNumbers: this.revealedNumbers,
+        });
+
+        if (idx === drawnNumbers.length - 1) {
+          const settleTimer = setTimeout(() => {
+            this.settleRound(updatedRound.id, drawnNumbers).catch((err) => {
+              console.error('[KenoManager] Settle error:', err.message);
+            });
+          }, 400);
+          this.drawTimers.push(settleTimer);
+        }
+      }, (idx + 1) * DRAW_REVEAL_INTERVAL_MS);
+      this.drawTimers.push(timer);
+    });
+  }
+
+  async settleRound(roundId, drawnNumbers) {
+    const settledByUser = new Map();
+    let finalRound = null;
+
+    await withTransaction(async (client) => {
+      const roundRes = await client.query(
+        "SELECT * FROM keno_rounds WHERE id = $1 AND status = 'drawing' FOR UPDATE",
+        [roundId]
+      );
+      if (roundRes.rows.length === 0) return;
+      const round = roundRes.rows[0];
+
+      const ticketsRes = await client.query(
+        "SELECT * FROM keno_tickets WHERE round_id = $1 AND status = 'pending' FOR UPDATE",
+        [roundId]
+      );
+
+      let totalPayout = 0;
+
+      for (const ticket of ticketsRes.rows) {
+        const evalRes = evaluateKenoTicket(ticket.selected_numbers, drawnNumbers, ticket.stake);
+        const ticketStatus = evalRes.payout > 0 ? 'won' : 'lost';
+        let payoutTxId = null;
+
+        if (evalRes.payout > 0) {
+          totalPayout = +(totalPayout + evalRes.payout).toFixed(2);
+          const creditRes = await creditWallet(client, {
+            userId: ticket.user_id,
+            amount: evalRes.payout,
+            type: 'prize_win',
+            referenceId: ticket.id,
+            referenceType: 'keno_ticket',
+            description: `Keno Round #${round.round_number} win (${evalRes.matchesCount}/${ticket.spots} · ${evalRes.multiplier}x)`,
+            isDemo: ticket.is_demo,
+          });
+          payoutTxId = creditRes.transactionId;
+
+          await client.query(
+            "INSERT INTO notifications (user_id, title, message, type) VALUES ($1, $2, $3, 'success')",
+            [
+              ticket.user_id,
+              `Keno Win! +${evalRes.payout.toFixed(2)} ETB`,
+              `Round #${round.round_number}: Matched ${evalRes.matchesCount} of ${ticket.spots} (${evalRes.multiplier}x).`,
+            ]
+          );
+        }
+
+        const updatedTicket = await client.query(
+          `UPDATE keno_tickets
+           SET matched_numbers = $1,
+               matches_count = $2,
+               multiplier = $3,
+               payout = $4,
+               status = $5,
+               payout_transaction_id = $6
+           WHERE id = $7
+           RETURNING *`,
+          [
+            evalRes.matchedNumbers,
+            evalRes.matchesCount,
+            evalRes.multiplier,
+            evalRes.payout,
+            ticketStatus,
+            payoutTxId,
+            ticket.id,
+          ]
+        );
+
+        const list = settledByUser.get(ticket.user_id) || [];
+        list.push(updatedTicket.rows[0]);
+        settledByUser.set(ticket.user_id, list);
+      }
+
+      const doneRes = await client.query(
+        `UPDATE keno_rounds
+         SET status = 'completed',
+             total_payout = $1,
+             completed_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $2
+         RETURNING *`,
+        [totalPayout, roundId]
+      );
+      finalRound = doneRes.rows[0];
+    });
+
+    if (finalRound) {
+      this.currentRound = finalRound;
+      this.io.to('keno').emit('keno:round_completed', {
+        round: {
+          ...this.formatRoundSummary(finalRound),
+          drawn_numbers: drawnNumbers,
+        },
+      });
+
+      for (const [uid, tickets] of settledByUser.entries()) {
+        const totalWon = tickets.reduce((sum, t) => sum + parseFloat(t.payout || 0), 0);
+        this.io.to(`user:${uid}`).emit('keno:tickets_settled', {
+          roundId,
+          roundNumber: finalRound.round_number,
+          totalWon,
+          tickets,
+        });
+      }
+    }
+
+    const nextTimer = setTimeout(() => {
+      this.startOrResumeRound().catch((err) => {
+        console.error('[KenoManager] Next round error:', err.message);
+      });
+    }, POST_DRAW_PAUSE_MS);
+    this.drawTimers.push(nextTimer);
+  }
+
+  formatRoundSummary(round) {
+    if (!round) return null;
+    return {
+      id: round.id,
+      round_number: round.round_number,
+      status: round.status,
+      betting_ends_at: round.betting_ends_at,
+      total_tickets: parseInt(round.total_tickets || 0, 10),
+      total_staked: parseFloat(round.total_staked || 0),
+      total_payout: parseFloat(round.total_payout || 0),
+      completed_at: round.completed_at,
+    };
+  }
+
+  async placeBet(userId, { numbers, stake }) {
+    await this.ready;
+
+    const userRes = await query(
+      'SELECT id, role, account_status, self_excluded, self_exclusion_until FROM users WHERE id = $1',
+      [userId]
+    );
+    const user = userRes.rows[0];
+    if (!user || user.account_status !== 'active') {
+      const err = new Error('Your account is not active.');
+      err.statusCode = 403;
+      throw err;
+    }
+    if (['admin', 'superadmin'].includes(user.role)) {
+      const err = new Error('Administrators cannot place Keno bets.');
+      err.statusCode = 403;
+      throw err;
+    }
+    if (user.self_excluded && (!user.self_exclusion_until || new Date(user.self_exclusion_until) > new Date())) {
+      const err = new Error('Your account is currently self-excluded.');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const parsedStake = Number(stake);
+    if (!Number.isFinite(parsedStake) || parsedStake < KENO_MIN_STAKE || parsedStake > KENO_MAX_STAKE) {
+      const err = new Error(`Stake must be between ${KENO_MIN_STAKE} and ${KENO_MAX_STAKE} ETB.`);
+      err.statusCode = 400;
+      throw err;
+    }
+    const cleanStake = +parsedStake.toFixed(2);
+    const selectedNumbers = validateKenoSelection(numbers);
+
+    const { ticket, round } = await withTransaction(async (client) => {
+      const roundRes = await client.query(
+        "SELECT * FROM keno_rounds WHERE status = 'betting' AND betting_ends_at > NOW() ORDER BY created_at DESC LIMIT 1 FOR UPDATE"
+      );
+      if (roundRes.rows.length === 0) {
+        const err = new Error('Betting is closed while the draw is in progress. Please wait for the next round.');
+        err.statusCode = 409;
+        throw err;
+      }
+      const activeRound = roundRes.rows[0];
+
+      const debit = await debitWallet(client, {
+        userId,
+        amount: cleanStake,
+        type: 'game_entry',
+        referenceId: activeRound.id,
+        referenceType: 'keno_round',
+        description: `Keno Round #${activeRound.round_number} (${selectedNumbers.length} spots)`,
+        isDemo: activeRound.is_demo,
+      });
+
+      const ticketRes = await client.query(
+        `INSERT INTO keno_tickets
+          (round_id, user_id, selected_numbers, spots, stake, wallet_transaction_id, is_demo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING *`,
+        [
+          activeRound.id,
+          userId,
+          selectedNumbers,
+          selectedNumbers.length,
+          cleanStake,
+          debit.transactionId,
+          activeRound.is_demo,
+        ]
+      );
+
+      const updatedRoundRes = await client.query(
+        `UPDATE keno_rounds
+         SET total_tickets = total_tickets + 1,
+             total_staked = total_staked + $1,
+             updated_at = NOW()
+         WHERE id = $2
+         RETURNING *`,
+        [cleanStake, activeRound.id]
+      );
+
+      return { ticket: ticketRes.rows[0], round: updatedRoundRes.rows[0] };
+    });
+
+    this.currentRound = round;
+    this.io.to('keno').emit('keno:round_stats', {
+      round: this.formatRoundSummary(round),
+    });
+
+    return { ticket, round: this.formatRoundSummary(round) };
+  }
+
+  async getPublicState(userId) {
+    await this.ready;
+
+    const [recentRes, ticketsRes] = await Promise.all([
+      query(
+        `SELECT id, round_number, drawn_numbers, total_tickets, total_staked, total_payout, completed_at
+         FROM keno_rounds
+         WHERE status = 'completed'
+         ORDER BY completed_at DESC
+         LIMIT 10`
+      ),
+      userId
+        ? query(
+            `SELECT t.*, r.round_number, r.status AS round_status, r.drawn_numbers
+             FROM keno_tickets t
+             JOIN keno_rounds r ON r.id = t.round_id
+             WHERE t.user_id = $1
+             ORDER BY t.created_at DESC
+             LIMIT 20`,
+            [userId]
+          )
+        : Promise.resolve({ rows: [] }),
+    ]);
+
+    return {
+      currentRound: this.formatRoundSummary(this.currentRound),
+      remainingSeconds: this.getRemainingSeconds(this.currentRound),
+      revealedNumbers: this.currentRound?.status === 'drawing' || this.currentRound?.status === 'completed'
+        ? this.revealedNumbers
+        : [],
+      recentRounds: recentRes.rows,
+      myTickets: ticketsRes.rows,
+      paytable: KENO_PAYTABLE,
+      limits: {
+        minStake: KENO_MIN_STAKE,
+        maxStake: KENO_MAX_STAKE,
+        maxSpots: KENO_MAX_SPOTS,
+        drawCount: KENO_DRAW_COUNT,
+        roundSeconds: KENO_ROUND_DURATION_SECONDS,
+      },
+    };
+  }
+}
+
+module.exports = KenoManager;

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { FaCoins, FaArrowDown, FaTrophy, FaGamepad, FaHistory, FaUser, FaStar, FaArrowRight } from 'react-icons/fa';
+import { FaCoins, FaArrowDown, FaTrophy, FaGamepad, FaHistory, FaUser, FaStar, FaArrowRight, FaTh, FaClock } from 'react-icons/fa';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import useAuthStore from '../../store/authStore';
@@ -22,6 +22,7 @@ export default function DashboardPage() {
   const [recentGames, setRecentGames] = useState([]);
   const [recentTx, setRecentTx] = useState([]);
   const [rooms, setRooms] = useState([]);
+  const [kenoInfo, setKenoInfo] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => { initialize(); }, []);
@@ -39,16 +40,17 @@ export default function DashboardPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [walletRes, statsRes, gamesRes, txRes, roomsRes] = await Promise.all([
+      const [walletRes, statsRes, gamesRes, txRes, roomsRes, kenoRes] = await Promise.all([
         api.get('/wallet'), api.get('/wallet/stats'),
         api.get('/profile/game-history?limit=5'), api.get('/wallet/transactions?limit=5'),
-        api.get('/rooms'),
+        api.get('/rooms'), api.get('/keno/state').catch(() => ({ data: { success: false } })),
       ]);
       if (walletRes.data.success) setWallet(walletRes.data.data);
       if (statsRes.data.success) setStats(statsRes.data.data);
       if (gamesRes.data.success) setRecentGames(gamesRes.data.data.games || []);
       if (txRes.data.success) setRecentTx(txRes.data.data.transactions || []);
       if (roomsRes.data.success) setRooms(roomsRes.data.data || []);
+      if (kenoRes.data?.success) setKenoInfo(kenoRes.data.data);
       refreshBalance();
     } catch { toast.error('Failed to load dashboard data'); }
     finally { setLoading(false); }
@@ -119,6 +121,9 @@ export default function DashboardPage() {
               <Link href="/rooms" className="btn-primary flex items-center justify-center gap-2 py-3 px-6 text-base whitespace-nowrap">
                 <FaGamepad size={16} /> {t('dashboard.playNow')} <FaArrowRight size={13} />
               </Link>
+              <Link href="/keno" className="btn-secondary flex items-center justify-center gap-2 py-2.5 px-6 text-sm whitespace-nowrap">
+                <FaTh size={14} /> Play Keno (1–80)
+              </Link>
               {wallet?.pending_deposit > 0 && (
                 <Link href="/wallet" className="text-xs text-yellow-400 hover:underline text-center">
                   + {parseFloat(wallet.pending_deposit).toFixed(2)} ETB pending deposit
@@ -141,6 +146,36 @@ export default function DashboardPage() {
             </h2>
             <Link href="/rooms" className="text-gold-400 text-sm font-medium hover:text-gold-300 flex items-center gap-1">
               {t('dashboard.viewAllRooms')} <FaArrowRight size={12} />
+            </Link>
+          </div>
+
+          {/* Featured Live Keno Game Card */}
+          <div className="bg-gradient-to-r from-navy-800 via-navy-900 to-navy-800 border border-gold-500/40 rounded-2xl p-5 mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shadow-gold">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-xl bg-gold-gradient flex items-center justify-center text-navy-950 flex-shrink-0">
+                <FaTh size={22} />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <span className="tier-badge badge-gold">KENO</span>
+                  <span className="flex items-center gap-1 text-xs text-green-400 font-semibold">
+                    <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
+                    LIVE 3-MIN ROUNDS
+                  </span>
+                  {kenoInfo?.currentRound && (
+                    <span className="text-xs text-gray-400 flex items-center gap-1">
+                      <FaClock size={10} /> Round #{kenoInfo.currentRound.round_number}
+                    </span>
+                  )}
+                </div>
+                <h3 className="text-xl font-black text-white">Ethio Keno (1–80)</h3>
+                <p className="text-sm text-gray-400">
+                  Pick 1–10 numbers · Stake 10–5,000 ETB · Win up to 10,000x your stake!
+                </p>
+              </div>
+            </div>
+            <Link href="/keno" className="btn-primary flex items-center justify-center gap-2 py-2.5 px-6 whitespace-nowrap">
+              <FaTh size={14} /> Play Keno <FaArrowRight size={12} />
             </Link>
           </div>
 

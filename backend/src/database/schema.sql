@@ -445,3 +445,50 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 );
 
 CREATE INDEX IF NOT EXISTS idx_reset_tokens_user ON password_reset_tokens(user_id);
+
+-- =============================================
+-- KENO ROUNDS
+-- =============================================
+CREATE TABLE IF NOT EXISTS keno_rounds (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    round_number SERIAL UNIQUE,
+    status VARCHAR(20) DEFAULT 'betting' CHECK (status IN ('betting','drawing','completed','cancelled')),
+    betting_ends_at TIMESTAMP NOT NULL,
+    drawn_numbers INTEGER[] DEFAULT '{}',
+    total_tickets INTEGER DEFAULT 0,
+    total_staked DECIMAL(12,2) DEFAULT 0.00,
+    total_payout DECIMAL(12,2) DEFAULT 0.00,
+    is_demo BOOLEAN DEFAULT FALSE,
+    started_at TIMESTAMP,
+    completed_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_keno_rounds_status ON keno_rounds(status);
+CREATE INDEX IF NOT EXISTS idx_keno_rounds_created ON keno_rounds(created_at);
+
+-- =============================================
+-- KENO TICKETS
+-- =============================================
+CREATE TABLE IF NOT EXISTS keno_tickets (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    round_id UUID NOT NULL REFERENCES keno_rounds(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id),
+    selected_numbers INTEGER[] NOT NULL,
+    spots INTEGER NOT NULL CHECK (spots >= 1 AND spots <= 10),
+    stake DECIMAL(12,2) NOT NULL CHECK (stake >= 10 AND stake <= 5000),
+    matched_numbers INTEGER[] DEFAULT '{}',
+    matches_count INTEGER DEFAULT 0,
+    multiplier DECIMAL(10,2) DEFAULT 0.00,
+    payout DECIMAL(12,2) DEFAULT 0.00,
+    status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending','won','lost','refunded')),
+    wallet_transaction_id UUID REFERENCES wallet_transactions(id),
+    payout_transaction_id UUID REFERENCES wallet_transactions(id),
+    is_demo BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_keno_tickets_round ON keno_tickets(round_id);
+CREATE INDEX IF NOT EXISTS idx_keno_tickets_user ON keno_tickets(user_id);
+CREATE INDEX IF NOT EXISTS idx_keno_tickets_created ON keno_tickets(created_at);

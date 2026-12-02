@@ -18,6 +18,7 @@ const or = {
   nav: {
     dashboard: 'Daashboordii',
     gameRooms: 'Kutaalee Tapaa',
+    keno: 'Keno',
     wallet: 'Boorsaa',
     admin: 'Bulchaa',
     agentPanel: 'Paneelii Ejansii',

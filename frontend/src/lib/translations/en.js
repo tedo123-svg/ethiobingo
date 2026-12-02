@@ -18,6 +18,7 @@ const en = {
   nav: {
     dashboard: 'Dashboard',
     gameRooms: 'Game Rooms',
+    keno: 'Keno',
     wallet: 'Wallet',
     admin: 'Admin',
     agentPanel: 'Agent Panel',

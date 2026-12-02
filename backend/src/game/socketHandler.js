@@ -1,12 +1,14 @@
 const jwt = require('jsonwebtoken');
 const { query } = require('../database/db');
 const GameManager = require('./GameManager');
+const KenoManager = require('./KenoManager');
 
 /**
  * Initialize Socket.IO event handlers.
  */
 function initializeSocket(io) {
   const gameManager = new GameManager(io);
+  const kenoManager = new KenoManager(io);
 
   // JWT authentication middleware for sockets
   io.use(async (socket, next) => {
@@ -35,6 +37,20 @@ function initializeSocket(io) {
 
   io.on('connection', (socket) => {
     console.log(`[Socket] Connected: ${socket.user.player_id} (${socket.id})`);
+    socket.join(`user:${socket.userId}`);
+
+    // Keno live room subscription
+    socket.on('keno:join', async () => {
+      socket.join('keno');
+      try {
+        const state = await kenoManager.getPublicState(socket.userId);
+        socket.emit('keno:state', state);
+      } catch {}
+    });
+
+    socket.on('keno:leave', () => {
+      socket.leave('keno');
+    });
 
     // Player joins a bingo room
     socket.on('join_room', async (data = {}) => {
@@ -118,7 +134,7 @@ function initializeSocket(io) {
     });
   });
 
-  return gameManager;
+  return { gameManager, kenoManager };
 }
 
 module.exports = initializeSocket;

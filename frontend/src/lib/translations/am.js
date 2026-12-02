@@ -18,6 +18,7 @@ const am = {
   nav: {
     dashboard: 'ዳሽቦርድ',
     gameRooms: 'የጨዋታ ክፍሎች',
+    keno: 'ኬኖ',
     wallet: 'ቦርሳ',
     admin: 'አስተዳዳሪ',
     agentPanel: 'ወኪል ፓነል',

@@ -5,7 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import {
   FaCoins, FaBell, FaBars, FaTimes,
   FaSignOutAlt, FaWallet, FaTachometerAlt, FaGamepad,
-  FaShieldAlt, FaGlobe
+  FaShieldAlt, FaGlobe, FaTh
 } from 'react-icons/fa';
 import useAuthStore from '../../store/authStore';
 import { useLanguage } from '../../lib/LanguageContext';
@@ -130,6 +130,9 @@ export default function Navbar() {
                 </Link>
                 <Link href="/rooms" className={isActive('/rooms') ? 'nav-link-active' : 'nav-link'}>
                   <FaGamepad size={14} /> {t('nav.gameRooms')}
+                </Link>
+                <Link href="/keno" className={isActive('/keno') ? 'nav-link-active' : 'nav-link'}>
+                  <FaTh size={14} /> {t('nav.keno')}
                 </Link>
                 <Link href="/wallet" className={isActive('/wallet') ? 'nav-link-active' : 'nav-link'}>
                   <FaWallet size={14} /> {t('nav.wallet')}
@@ -311,6 +314,9 @@ export default function Navbar() {
                 </Link>
                 <Link href="/rooms" className="nav-link" onClick={() => setMenuOpen(false)}>
                   <FaGamepad size={14} /> {t('nav.gameRooms')}
+                </Link>
+                <Link href="/keno" className="nav-link" onClick={() => setMenuOpen(false)}>
+                  <FaTh size={14} /> {t('nav.keno')}
                 </Link>
                 <Link href="/wallet" className="nav-link" onClick={() => setMenuOpen(false)}>
                   <FaWallet size={14} /> {t('nav.wallet')}
