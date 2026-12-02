@@ -15,7 +15,7 @@ import { useLanguage } from '../../lib/LanguageContext';
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { user, balance, initialize, isInitialized, refreshBalance } = useAuthStore();
+  const { user, balance, initialize, isInitialized, updateBalance } = useAuthStore();
   const { t } = useLanguage();
   const [wallet, setWallet] = useState(null);
   const [stats, setStats] = useState(null);
@@ -35,23 +35,24 @@ export default function DashboardPage() {
       }
       loadData();
     }
-  }, [isInitialized, user]);
+  }, [isInitialized, user?.id]);
 
   const loadData = async () => {
     setLoading(true);
     try {
-      const [walletRes, statsRes, gamesRes, txRes, roomsRes, kenoRes] = await Promise.all([
-        api.get('/wallet'), api.get('/wallet/stats'),
-        api.get('/profile/game-history?limit=5'), api.get('/wallet/transactions?limit=5'),
-        api.get('/rooms'), api.get('/keno/state').catch(() => ({ data: { success: false } })),
-      ]);
-      if (walletRes.data.success) setWallet(walletRes.data.data);
-      if (statsRes.data.success) setStats(statsRes.data.data);
-      if (gamesRes.data.success) setRecentGames(gamesRes.data.data.games || []);
-      if (txRes.data.success) setRecentTx(txRes.data.data.transactions || []);
-      if (roomsRes.data.success) setRooms(roomsRes.data.data || []);
-      if (kenoRes.data?.success) setKenoInfo(kenoRes.data.data);
-      refreshBalance();
+      const res = await api.get('/profile/dashboard');
+      if (res.data.success) {
+        const d = res.data.data;
+        setWallet(d.wallet);
+        setStats(d.stats);
+        setRecentGames(d.recentGames || []);
+        setRecentTx(d.recentTx || []);
+        setRooms(d.rooms || []);
+        setKenoInfo(d.keno || null);
+        if (d.wallet?.available_balance !== undefined) {
+          updateBalance(d.wallet.available_balance);
+        }
+      }
     } catch { toast.error('Failed to load dashboard data'); }
     finally { setLoading(false); }
   };
@@ -70,7 +71,6 @@ export default function DashboardPage() {
   };
 
   if (!isInitialized || !user) return <PageLoader />;
-  if (loading) return <><Navbar /><PageLoader /></>;
 
   const liveCount = rooms.filter(r => r.session_status === 'active').length;
 
@@ -230,7 +230,13 @@ export default function DashboardPage() {
             </Link>
           </div>
 
-          {rooms.length === 0 ? (
+          {loading && rooms.length === 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="card h-56 animate-pulse bg-navy-800/60" />
+              ))}
+            </div>
+          ) : rooms.length === 0 ? (
             <div className="card text-center py-8 text-gray-400">
               {t('dashboard.noRooms')}
             </div>

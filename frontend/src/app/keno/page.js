@@ -128,7 +128,7 @@ export default function KenoPage() {
       }
     };
     const onTicketsSettled = (data) => {
-      refreshBalance();
+      refreshBalance(true);
       if (data.totalWon > 0) {
         toast.success(`🏆 Keno Win! +${parseFloat(data.totalWon).toFixed(2)} ETB on Round #${data.roundNumber}`, { duration: 7000 });
       }
@@ -229,7 +229,7 @@ export default function KenoPage() {
         toast.success(`Ticket placed on Round #${round.round_number}!`);
         setCurrentRound(round);
         setMyTickets((prev) => [{ ...ticket, round_number: round.round_number, round_status: round.status }, ...prev]);
-        refreshBalance();
+        refreshBalance(true);
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to place Keno ticket');
@@ -239,7 +239,6 @@ export default function KenoPage() {
   };
 
   if (!isInitialized || !user) return <PageLoader />;
-  if (loading) return <><Navbar /><PageLoader /></>;
 
   const spots = selectedNumbers.length;
   const activePaytable = spots > 0 ? (paytable[spots] || {}) : {};

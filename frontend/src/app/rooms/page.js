@@ -31,7 +31,7 @@ export default function RoomsPage() {
     if (!user) { router.push('/login'); return; }
     loadRooms();
     checkActiveGame();
-  }, [isInitialized, user]);
+  }, [isInitialized, user?.id]);
 
   const checkActiveGame = async () => {
     try {

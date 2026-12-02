@@ -41,18 +41,16 @@ router.get('/transactions', authenticate, async (req, res, next) => {
       whereClause += ` AND transaction_type = $${params.length}`;
     }
 
-    const countRes = await query(
-      `SELECT COUNT(*) FROM wallet_transactions ${whereClause}`,
-      params
-    );
-
-    const txRes = await query(
-      `SELECT id, transaction_type, amount, balance_before, balance_after,
-        description, status, is_demo, created_at
-       FROM wallet_transactions ${whereClause}
-       ORDER BY created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
-      [...params, limit, offset]
-    );
+    const [countRes, txRes] = await Promise.all([
+      query(`SELECT COUNT(*) FROM wallet_transactions ${whereClause}`, params),
+      query(
+        `SELECT id, transaction_type, amount, balance_before, balance_after,
+          description, status, is_demo, created_at
+         FROM wallet_transactions ${whereClause}
+         ORDER BY created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, limit, offset]
+      ),
+    ]);
 
     res.json({
       success: true,

@@ -1,8 +1,89 @@
 const express = require('express');
 const { query } = require('../database/db');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, invalidateUserCache } = require('../middleware/auth');
 
 const router = express.Router();
+
+// GET /api/profile/dashboard — aggregated player dashboard payload (single request)
+router.get('/dashboard', authenticate, async (req, res, next) => {
+  try {
+    const kenoManager = req.app.get('kenoManager');
+
+    const [walletRes, statsRes, gamesRes, txRes, roomsRes] = await Promise.all([
+      query(
+        `SELECT available_balance, locked_balance, pending_deposit,
+          total_deposited, total_withdrawn, total_winnings, total_wagered, currency, is_demo
+         FROM wallets WHERE user_id = $1`,
+        [req.user.id]
+      ),
+      query(
+        `SELECT
+          (SELECT COUNT(*) FROM game_participants WHERE user_id = $1) as games_played,
+          (SELECT COUNT(*) FROM winners WHERE user_id = $1) as games_won,
+          (SELECT COALESCE(SUM(prize_amount), 0) FROM winners WHERE user_id = $1) as total_prize_won`,
+        [req.user.id]
+      ),
+      query(
+        `SELECT p.id, p.entry_fee_paid, p.is_winner, p.prize_won, p.joined_at,
+          s.total_players, s.numbers_called_count, r.name as room_name
+         FROM game_participants p
+         JOIN game_sessions s ON s.id = p.session_id
+         JOIN bingo_rooms r ON r.id = s.room_id
+         WHERE p.user_id = $1
+         ORDER BY p.joined_at DESC LIMIT 5`,
+        [req.user.id]
+      ),
+      query(
+        `SELECT id, transaction_type, amount, created_at
+         FROM wallet_transactions
+         WHERE user_id = $1
+         ORDER BY created_at DESC LIMIT 5`,
+        [req.user.id]
+      ),
+      query(
+        `SELECT r.id, r.name, r.tier, r.entry_fee, r.min_players, r.max_players,
+          r.number_call_interval_seconds, r.platform_commission_percent,
+          r.prize_distribution_percent, r.display_color, r.description,
+          s.id as active_session_id, s.status as session_status,
+          s.total_players, s.total_prize_pool,
+          COALESCE(s.total_players, 0) as current_players
+         FROM bingo_rooms r
+         LEFT JOIN game_sessions s ON (
+           s.room_id = r.id AND s.status IN ('waiting','starting','active')
+           AND s.id = (
+             SELECT id FROM game_sessions WHERE room_id = r.id AND status IN ('waiting','starting','active')
+             ORDER BY created_at DESC LIMIT 1
+           )
+         )
+         WHERE r.is_active = true
+         ORDER BY r.entry_fee ASC`
+      ),
+    ]);
+
+    let keno = null;
+    if (kenoManager) {
+      await kenoManager.ready;
+      keno = {
+        currentRound: kenoManager.formatRoundSummary(kenoManager.currentRound),
+        remainingSeconds: kenoManager.getRemainingSeconds(kenoManager.currentRound),
+      };
+    }
+
+    res.json({
+      success: true,
+      data: {
+        wallet: walletRes.rows[0] || null,
+        stats: statsRes.rows[0] || null,
+        recentGames: gamesRes.rows,
+        recentTx: txRes.rows,
+        rooms: roomsRes.rows,
+        keno,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // GET /api/profile/game-history
 router.get('/game-history', authenticate, async (req, res, next) => {
@@ -11,29 +92,27 @@ router.get('/game-history', authenticate, async (req, res, next) => {
     const limit = Math.min(50, parseInt(req.query.limit) || 10);
     const offset = (page - 1) * limit;
 
-    const countRes = await query(
-      'SELECT COUNT(*) FROM game_participants WHERE user_id = $1',
-      [req.user.id]
-    );
-
-    const result = await query(
-      `SELECT p.id, p.entry_fee_paid, p.is_winner, p.prize_won, p.joined_at,
-        p.card_number,
-        s.session_code, s.status, s.total_players, s.total_prize_pool,
-        s.started_at, s.ended_at, s.numbers_called_count,
-        s.called_numbers,
-        r.name as room_name, r.tier,
-        bc.card_numbers as card,
-        w.winning_pattern
-       FROM game_participants p
-       JOIN game_sessions s ON s.id = p.session_id
-       JOIN bingo_rooms r ON r.id = s.room_id
-       LEFT JOIN bingo_cards bc ON bc.participant_id = p.id
-       LEFT JOIN winners w ON w.session_id = s.id AND w.user_id = p.user_id
-       WHERE p.user_id = $1
-       ORDER BY p.joined_at DESC LIMIT $2 OFFSET $3`,
-      [req.user.id, limit, offset]
-    );
+    const [countRes, result] = await Promise.all([
+      query('SELECT COUNT(*) FROM game_participants WHERE user_id = $1', [req.user.id]),
+      query(
+        `SELECT p.id, p.entry_fee_paid, p.is_winner, p.prize_won, p.joined_at,
+          p.card_number,
+          s.session_code, s.status, s.total_players, s.total_prize_pool,
+          s.started_at, s.ended_at, s.numbers_called_count,
+          s.called_numbers,
+          r.name as room_name, r.tier,
+          bc.card_numbers as card,
+          w.winning_pattern
+         FROM game_participants p
+         JOIN game_sessions s ON s.id = p.session_id
+         JOIN bingo_rooms r ON r.id = s.room_id
+         LEFT JOIN bingo_cards bc ON bc.participant_id = p.id
+         LEFT JOIN winners w ON w.session_id = s.id AND w.user_id = p.user_id
+         WHERE p.user_id = $1
+         ORDER BY p.joined_at DESC LIMIT $2 OFFSET $3`,
+        [req.user.id, limit, offset]
+      ),
+    ]);
 
     res.json({
       success: true,
@@ -120,6 +199,7 @@ router.patch('/update', authenticate, async (req, res, next) => {
       'UPDATE users SET email = COALESCE($1, email), avatar_url = COALESCE($2, avatar_url), updated_at = NOW() WHERE id = $3',
       [cleanEmail || null, avatar_url || null, req.user.id]
     );
+    invalidateUserCache(req.user.id);
 
     res.json({ success: true, message: 'Profile updated' });
   } catch (error) {
@@ -140,6 +220,7 @@ router.patch('/self-exclude', authenticate, async (req, res, next) => {
       'UPDATE users SET self_excluded = true, self_exclusion_until = $1 WHERE id = $2',
       [until, req.user.id]
     );
+    invalidateUserCache(req.user.id);
 
     res.json({ success: true, message: `Self-exclusion active for ${days} days` });
   } catch (error) {

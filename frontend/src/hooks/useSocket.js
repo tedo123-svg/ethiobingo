@@ -50,7 +50,7 @@ function getOrCreateSocket(token) {
 
   socket.on('joined_game', (data) => {
     useGameStore.getState().joinedGame(data);
-    useAuthStore.getState().refreshBalance();
+    useAuthStore.getState().refreshBalance(true);
     if (!data.rejoined) {
       toast.success(`Joined ${data.room_name}! Entry fee: ${data.entry_fee} ETB`);
     }
@@ -58,7 +58,7 @@ function getOrCreateSocket(token) {
 
   socket.on('card_added', (data) => {
     useGameStore.getState().cardAdded(data);
-    useAuthStore.getState().refreshBalance();
+    useAuthStore.getState().refreshBalance(true);
   });
 
   socket.on('already_joined', () => {
@@ -89,7 +89,7 @@ function getOrCreateSocket(token) {
 
   socket.on('game_over', (data) => {
     useGameStore.getState().gameOver(data);
-    useAuthStore.getState().refreshBalance();
+    useAuthStore.getState().refreshBalance(true);
     if (data.winner) {
       toast.success(`🏆 ${data.message}`, { duration: 8000 });
     } else {

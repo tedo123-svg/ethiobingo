@@ -9,6 +9,8 @@ const pool = new Pool(
         max: 20,
         idleTimeoutMillis: 30000,
         connectionTimeoutMillis: 5000,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 10000,
         ssl: { rejectUnauthorized: false }, // required by Supabase & Render hosted DBs
       }
     : {
@@ -20,6 +22,7 @@ const pool = new Pool(
         max: 20,
         idleTimeoutMillis: 30000,
         connectionTimeoutMillis: 2000,
+        keepAlive: true,
         ssl: false,
       }
 );

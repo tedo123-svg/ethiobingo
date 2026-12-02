@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
 const { query, withTransaction } = require('../database/db');
-const { authenticate, isAdmin } = require('../middleware/auth');
+const { authenticate, isAdmin, invalidateUserCache } = require('../middleware/auth');
 const { resetAllUserBalances } = require('../utils/walletService');
 
 const router = express.Router();
@@ -178,6 +178,7 @@ router.patch('/players/:id/status', authenticate, isAdmin, async (req, res, next
       "UPDATE users SET account_status = $1, updated_at = NOW() WHERE id = $2 AND role = 'player'",
       [status, req.params.id]
     );
+    invalidateUserCache(req.params.id);
 
     await query(
       "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata) VALUES ($1, $2, 'user', $3, $4)",

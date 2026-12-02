@@ -2,11 +2,17 @@ import { create } from 'zustand';
 import api from '../lib/api';
 
 let initPromise = null;
+const BALANCE_TTL_MS = 15000;
+const NOTIF_TTL_MS = 30000;
 
 const useAuthStore = create((set, get) => ({
   user: null,
   token: null,
   balance: 0,
+  lastBalanceFetch: 0,
+  notifications: [],
+  unreadCount: 0,
+  lastNotificationsFetch: 0,
   isLoading: false,
   isInitialized: false,
 
@@ -22,13 +28,19 @@ const useAuthStore = create((set, get) => ({
       if (token && userStr) {
         try {
           const user = JSON.parse(userStr);
-          set({ token, user, isInitialized: true });
+          set({
+            token,
+            user,
+            balance: parseFloat(user.available_balance || 0),
+            isInitialized: true,
+          });
           const res = await api.get('/auth/me');
           if (res.data.success) {
             localStorage.setItem('hahu_bingo_user', JSON.stringify(res.data.data));
             set({
               user: res.data.data,
               balance: parseFloat(res.data.data.available_balance || 0),
+              lastBalanceFetch: Date.now(),
             });
           }
         } catch {
@@ -45,10 +57,12 @@ const useAuthStore = create((set, get) => ({
             set({
               user: res.data.data,
               balance: parseFloat(res.data.data.available_balance || 0),
+              lastBalanceFetch: Date.now(),
             });
           }
         } catch {
           localStorage.removeItem('hahu_bingo_token');
+          localStorage.removeItem('hahu_bingo_user');
           set({ user: null, token: null, balance: 0, isInitialized: true });
         }
       } else {
@@ -95,20 +109,52 @@ const useAuthStore = create((set, get) => ({
     localStorage.removeItem('hahu_bingo_token');
     localStorage.removeItem('hahu_bingo_user');
     initPromise = null;
-    set({ user: null, token: null, balance: 0 });
+    set({
+      user: null,
+      token: null,
+      balance: 0,
+      lastBalanceFetch: 0,
+      notifications: [],
+      unreadCount: 0,
+      lastNotificationsFetch: 0,
+    });
     window.location.href = '/';
   },
 
-  refreshBalance: async () => {
+  refreshBalance: async (force = false) => {
+    const now = Date.now();
+    if (!force && now - get().lastBalanceFetch < BALANCE_TTL_MS) return;
     try {
       const res = await api.get('/wallet');
       if (res.data.success) {
-        set({ balance: parseFloat(res.data.data.available_balance || 0) });
+        const nextBalance = parseFloat(res.data.data.available_balance || 0);
+        set({ balance: nextBalance, lastBalanceFetch: Date.now() });
       }
     } catch {}
   },
 
-  updateBalance: (newBalance) => set({ balance: parseFloat(newBalance) }),
+  updateBalance: (newBalance) => {
+    const nextBalance = parseFloat(newBalance || 0);
+    set({ balance: nextBalance, lastBalanceFetch: Date.now() });
+  },
+
+  fetchNotifications: async (force = false) => {
+    const now = Date.now();
+    if (!force && now - get().lastNotificationsFetch < NOTIF_TTL_MS) return;
+    try {
+      const res = await api.get('/profile/notifications');
+      if (res.data.success) {
+        const notifs = res.data.data;
+        set({
+          notifications: notifs.slice(0, 20),
+          unreadCount: notifs.filter(n => !n.is_read).length,
+          lastNotificationsFetch: Date.now(),
+        });
+      }
+    } catch {}
+  },
+
+  setNotificationsState: (notifications, unreadCount) => set({ notifications, unreadCount }),
 }));
 
 export default useAuthStore;

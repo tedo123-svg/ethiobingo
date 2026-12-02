@@ -141,7 +141,7 @@ router.post('/register', async (req, res, next) => {
       }
     }
 
-    const passwordHash = await bcrypt.hash(password, parseInt(process.env.BCRYPT_ROUNDS) || 12);
+    const passwordHash = await bcrypt.hash(password, parseInt(process.env.BCRYPT_ROUNDS) || 10);
     const playerId = await generatePlayerId();
     const userId = uuidv4();
     const isDemo = process.env.DEMO_MODE === 'true';
@@ -262,7 +262,7 @@ router.post('/reset-password', async (req, res, next) => {
     }
 
     const { user_id } = result.rows[0];
-    const passwordHash = await bcrypt.hash(password, parseInt(process.env.BCRYPT_ROUNDS) || 12);
+    const passwordHash = await bcrypt.hash(password, parseInt(process.env.BCRYPT_ROUNDS) || 10);
 
     await withTransaction(async (client) => {
       await client.query(
@@ -296,7 +296,10 @@ router.post('/login', async (req, res, next) => {
     }
 
     const result = await query(
-      'SELECT * FROM users WHERE phone_number = $1',
+      `SELECT u.*, w.available_balance
+       FROM users u
+       LEFT JOIN wallets w ON w.user_id = u.id
+       WHERE u.phone_number = $1`,
       [phone_number]
     );
 
@@ -327,17 +330,14 @@ router.post('/login', async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Invalid phone or password' });
     }
 
-    // Reset login attempts on success
-    await query(
+    const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '7d' });
+    const balance = user.available_balance || 0;
+
+    // Update login metadata without blocking the login response
+    query(
       'UPDATE users SET login_attempts = 0, locked_until = NULL, last_login = NOW() WHERE id = $1',
       [user.id]
-    );
-
-    const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '7d' });
-
-    // Get wallet balance
-    const walletResult = await query('SELECT available_balance FROM wallets WHERE user_id = $1', [user.id]);
-    const balance = walletResult.rows[0]?.available_balance || 0;
+    ).catch(() => {});
 
     res.json({
       success: true,

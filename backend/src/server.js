@@ -164,8 +164,15 @@ app.use(errorHandler);
 // Ensure incremental schema columns exist on startup
 async function ensureSchema() {
   try {
-    await query('ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS agent_id UUID REFERENCES agents(id)');
-    await query('CREATE INDEX IF NOT EXISTS idx_withdrawals_agent ON withdrawals(agent_id)');
+    await Promise.all([
+      query('ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS agent_id UUID REFERENCES agents(id)'),
+      query('CREATE INDEX IF NOT EXISTS idx_withdrawals_agent ON withdrawals(agent_id)'),
+      query('CREATE INDEX IF NOT EXISTS idx_withdrawals_agent_status ON withdrawals(agent_id, status)'),
+      query('CREATE INDEX IF NOT EXISTS idx_deposits_agent_status ON deposits(agent_id, status)'),
+      query('CREATE INDEX IF NOT EXISTS idx_sessions_room_status ON game_sessions(room_id, status, created_at DESC)'),
+      query('CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC)'),
+      query('CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_created ON wallet_transactions(user_id, created_at DESC)'),
+    ]);
   } catch (err) {
     console.warn('Startup schema check skipped:', err.message);
   }

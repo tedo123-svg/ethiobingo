@@ -53,7 +53,7 @@ function TxTypeLabel({ type }) {
 
 export default function WalletPage() {
   const router = useRouter();
-  const { user, isInitialized, initialize, balance, refreshBalance } = useAuthStore();
+  const { user, isInitialized, initialize, balance, updateBalance } = useAuthStore();
   const [wallet, setWallet] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [deposits, setDeposits] = useState([]);
@@ -104,25 +104,31 @@ export default function WalletPage() {
     if (isInitialized && user) {
       loadAll();
     }
-  }, [isInitialized, user]);
+  }, [isInitialized, user?.id]);
 
   useEffect(() => {
-    if (user) loadTransactions();
+    if (user?.id) loadTransactions();
   }, [txType, txPage]);
 
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [walletRes, depositsRes, withdrawalsRes] = await Promise.all([
+      const [walletRes, depositsRes, withdrawalsRes, txRes] = await Promise.all([
         api.get('/wallet'),
         api.get('/deposits?limit=5'),
         api.get('/withdrawals?limit=5'),
+        api.get(`/wallet/transactions?page=${txPage}&limit=15${txType ? `&type=${txType}` : ''}`),
       ]);
-      if (walletRes.data.success) setWallet(walletRes.data.data);
+      if (walletRes.data.success) {
+        setWallet(walletRes.data.data);
+        updateBalance(walletRes.data.data.available_balance);
+      }
       if (depositsRes.data.success) setDeposits(depositsRes.data.data.deposits || []);
       if (withdrawalsRes.data.success) setWithdrawals(withdrawalsRes.data.data.withdrawals || []);
-      await loadTransactions();
-      refreshBalance();
+      if (txRes.data.success) {
+        setTransactions(txRes.data.data.transactions);
+        setTxPagination(txRes.data.data.pagination);
+      }
     } catch (err) {
       toast.error('Failed to load wallet data');
     } finally {

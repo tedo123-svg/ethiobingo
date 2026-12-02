@@ -14,26 +14,27 @@ import api from '../../lib/api';
 export default function Navbar() {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, balance, logout, refreshBalance } = useAuthStore();
+  const {
+    user, balance, logout, refreshBalance,
+    notifications, unreadCount, fetchNotifications, setNotificationsState,
+  } = useAuthStore();
   const { lang, changeLang, t, languages } = useLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
-  const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [platformRevenue, setPlatformRevenue] = useState(null);
   const langRef = useRef(null);
   const notifRef = useRef(null);
 
   useEffect(() => {
-    if (user) {
-      refreshBalance();
-      fetchNotifications();
+    if (user?.id) {
+      refreshBalance(false);
+      fetchNotifications(false);
       if (user.role === 'admin' || user.role === 'superadmin') {
         fetchPlatformRevenue();
       }
     }
-  }, [user]);
+  }, [user?.id, user?.role]);
 
   useEffect(() => {
     const handler = (e) => {
@@ -53,51 +54,35 @@ export default function Navbar() {
     } catch {}
   };
 
-  const fetchNotifications = async () => {
-    try {
-      const res = await api.get('/profile/notifications');
-      if (res.data.success) {
-        const notifs = res.data.data;
-        setNotifications(notifs.slice(0, 20));
-        setUnreadCount(notifs.filter(n => !n.is_read).length);
-      }
-    } catch {}
-  };
-
   const markAllRead = async () => {
     try {
       await api.patch('/profile/notifications/read');
-      setUnreadCount(0);
-      setNotifications(notifications.map(n => ({ ...n, is_read: true })));
+      setNotificationsState(notifications.map(n => ({ ...n, is_read: true })), 0);
     } catch {}
   };
 
   const deleteNotification = async (id, e) => {
     e.stopPropagation();
     const prev = notifications;
+    const prevUnread = unreadCount;
     const removed = prev.find(n => n.id === id);
-    setNotifications(prev.filter(n => n.id !== id));
-    if (removed && !removed.is_read) {
-      setUnreadCount(c => Math.max(0, c - 1));
-    }
+    const nextUnread = removed && !removed.is_read ? Math.max(0, prevUnread - 1) : prevUnread;
+    setNotificationsState(prev.filter(n => n.id !== id), nextUnread);
     try {
       await api.delete(`/profile/notifications/${id}`);
     } catch {
-      setNotifications(prev);
-      if (removed && !removed.is_read) setUnreadCount(c => c + 1);
+      setNotificationsState(prev, prevUnread);
     }
   };
 
   const clearAllNotifications = async () => {
     const prev = notifications;
     const prevUnread = unreadCount;
-    setNotifications([]);
-    setUnreadCount(0);
+    setNotificationsState([], 0);
     try {
       await api.delete('/profile/notifications');
     } catch {
-      setNotifications(prev);
-      setUnreadCount(prevUnread);
+      setNotificationsState(prev, prevUnread);
     }
   };
 
