@@ -764,7 +764,30 @@ class GameManager {
     });
 
     this.activeSessions.delete(sessionId);
+    await this.pruneOldCalledNumbers();
     return true;
+  }
+
+  /**
+   * Clear called_numbers on completed/cancelled Bingo sessions older than the latest 5 games.
+   */
+  async pruneOldCalledNumbers() {
+    try {
+      await query(`
+        UPDATE game_sessions
+        SET called_numbers = '{}'
+        WHERE status IN ('completed', 'cancelled')
+          AND COALESCE(array_length(called_numbers, 1), 0) > 0
+          AND id NOT IN (
+            SELECT id FROM game_sessions
+            WHERE status = 'completed'
+            ORDER BY ended_at DESC NULLS LAST, created_at DESC
+            LIMIT 5
+          )
+      `);
+    } catch (err) {
+      console.warn('[GameManager] Called-numbers prune skipped:', err.message);
+    }
   }
 
   /**
@@ -808,6 +831,7 @@ class GameManager {
     }
 
     this.activeSessions.delete(session.id);
+    await this.pruneOldCalledNumbers();
   }
 
   /**

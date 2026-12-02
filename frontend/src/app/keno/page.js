@@ -2,7 +2,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import {
   FaPlay, FaHistory, FaCheckCircle, FaChartBar, FaCrown,
@@ -44,9 +44,10 @@ function FastKenoLogo({ size = 'md' }) {
 function KenoBall({ number, isHit = false, large = false }) {
   return (
     <motion.div
-      initial={{ scale: 0.4, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1 }}
-      transition={{ type: 'spring', stiffness: 320, damping: 20 }}
+      initial={large ? { scale: 0.3, y: -16, opacity: 0 } : { scale: 0.5, opacity: 0 }}
+      animate={{ scale: 1, y: 0, opacity: 1 }}
+      exit={large ? { scale: 0.65, opacity: 0, transition: { duration: 0.12 } } : undefined}
+      transition={large ? { type: 'spring', stiffness: 380, damping: 22 } : { duration: 0.25 }}
       className={`rounded-full flex items-center justify-center font-black text-white select-none relative ${
         large ? 'w-14 h-14 text-xl' : 'w-8 h-8 sm:w-9 sm:h-9 text-xs sm:text-sm'
       } ${
@@ -140,6 +141,7 @@ export default function KenoPage() {
   const [currentRound, setCurrentRound] = useState(null);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [revealedNumbers, setRevealedNumbers] = useState([]);
+  const [targetNumbers, setTargetNumbers] = useState([]);
   const [recentRounds, setRecentRounds] = useState([]);
   const [myTickets, setMyTickets] = useState([]);
   const [liveTickets, setLiveTickets] = useState([]);
@@ -172,7 +174,9 @@ export default function KenoPage() {
     if (!data) return;
     setCurrentRound(data.currentRound || null);
     setRemainingSeconds(data.remainingSeconds || 0);
-    setRevealedNumbers(data.revealedNumbers || []);
+    const initialRevealed = data.revealedNumbers || [];
+    setTargetNumbers(initialRevealed);
+    setRevealedNumbers(initialRevealed);
     if (data.recentRounds) setRecentRounds(data.recentRounds);
     if (data.myTickets) setMyTickets(data.myTickets);
     if (data.liveTickets) setLiveTickets(data.liveTickets);
@@ -180,6 +184,17 @@ export default function KenoPage() {
     if (data.paytable) setPaytable(data.paytable);
     if (data.limits) setLimits(data.limits);
   };
+
+  // Reveal queued balls strictly one by one even if socket frames arrive in bursts
+  useEffect(() => {
+    if (revealedNumbers.length >= targetNumbers.length) return;
+    const backlog = targetNumbers.length - revealedNumbers.length;
+    const delay = backlog === 1 ? 0 : 450;
+    const timer = setTimeout(() => {
+      setRevealedNumbers(targetNumbers.slice(0, revealedNumbers.length + 1));
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [revealedNumbers, targetNumbers]);
 
   const loadState = async () => {
     try {
@@ -216,6 +231,7 @@ export default function KenoPage() {
       }
     };
     const onDrawingStarted = (data) => {
+      setTargetNumbers([]);
       setRevealedNumbers([]);
       setCurrentRound((prev) => prev ? {
         ...prev,
@@ -227,12 +243,12 @@ export default function KenoPage() {
       } : prev);
     };
     const onBallDrawn = (data) => {
-      setRevealedNumbers(data.drawnNumbers || []);
+      setTargetNumbers(data.drawnNumbers || []);
     };
     const onRoundCompleted = (data) => {
       if (data.round) {
         setCurrentRound(data.round);
-        if (data.round.drawn_numbers) setRevealedNumbers(data.round.drawn_numbers);
+        if (data.round.drawn_numbers) setTargetNumbers(data.round.drawn_numbers);
         setRecentRounds((prev) => [
           {
             id: data.round.id,
@@ -244,7 +260,7 @@ export default function KenoPage() {
             completed_at: data.round.completed_at || new Date().toISOString(),
           },
           ...prev.filter((r) => r.id !== data.round.id),
-        ].slice(0, 20));
+        ].slice(0, 5));
       }
       if (Array.isArray(data.liveTickets)) {
         setLiveTickets(data.liveTickets);
@@ -264,6 +280,7 @@ export default function KenoPage() {
       loadState();
     };
     const onNewRound = (data) => {
+      setTargetNumbers([]);
       setRevealedNumbers([]);
       setLiveTickets([]);
       if (data.round) setCurrentRound(data.round);
@@ -297,14 +314,9 @@ export default function KenoPage() {
   const isAdmin = user && ['admin', 'superadmin'].includes(user.role);
   const selectedSet = useMemo(() => new Set(selectedNumbers), [selectedNumbers]);
 
-  // Display current drawing numbers, or last completed round's numbers while waiting
-  const displayBalls = useMemo(() => {
-    if (revealedNumbers.length > 0) return revealedNumbers;
-    if (recentRounds[0]?.drawn_numbers?.length) return recentRounds[0].drawn_numbers;
-    return [];
-  }, [revealedNumbers, recentRounds]);
-
-  const drawnSet = useMemo(() => new Set(displayBalls), [displayBalls]);
+  // Only shade/display numbers drawn in the active draw/completed pause; reset cleanly for new betting round
+  const displayBalls = revealedNumbers;
+  const drawnSet = useMemo(() => new Set(revealedNumbers), [revealedNumbers]);
 
   // Hot & Cold stats computed from recent completed rounds
   const { hotNumbers, coldNumbers, hotSet, coldSet } = useMemo(() => {
@@ -398,7 +410,7 @@ export default function KenoPage() {
   const activePaytable = spots > 0 ? (paytable[spots] || {}) : {};
   const numericStake = Number.isFinite(parseFloat(stake)) ? Math.max(0, parseFloat(stake)) : 0;
   const maxMultiplier = Object.values(activePaytable).reduce((max, m) => Math.max(max, m), 0);
-  const isDrawing = currentRound?.status === 'drawing';
+  const isDrawing = currentRound?.status === 'drawing' || revealedNumbers.length < targetNumbers.length;
   const latestBall = isDrawing && revealedNumbers.length > 0 ? revealedNumbers[revealedNumbers.length - 1] : null;
   const trailBalls = isDrawing && revealedNumbers.length > 0 ? revealedNumbers.slice(0, -1) : displayBalls;
 
@@ -748,12 +760,14 @@ export default function KenoPage() {
               </div>
 
               {/* Drawn Balls Stage (2 rows of 10, plus large center ball when drawing) */}
-              <div className="relative z-10 min-h-[96px] flex flex-col items-center justify-center gap-3">
-                {latestBall !== null && (
-                  <div className="flex items-center justify-center">
-                    <KenoBall number={latestBall} isHit={selectedSet.has(latestBall)} large />
-                  </div>
-                )}
+              <div className="relative z-10 min-h-[110px] flex flex-col items-center justify-center gap-3">
+                <div className="flex items-center justify-center">
+                  <AnimatePresence mode="wait">
+                    {latestBall !== null && (
+                      <KenoBall key={latestBall} number={latestBall} isHit={selectedSet.has(latestBall)} large />
+                    )}
+                  </AnimatePresence>
+                </div>
 
                 {trailBalls.length > 0 ? (
                   <div className="grid grid-cols-10 gap-1.5 sm:gap-2">

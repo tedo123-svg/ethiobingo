@@ -12,7 +12,7 @@ const {
 } = require('../utils/kenoEngine');
 const { debitWallet, creditWallet } = require('../utils/walletService');
 
-const DRAW_REVEAL_INTERVAL_MS = 600;
+const DRAW_REVEAL_INTERVAL_MS = 1000;
 const POST_DRAW_PAUSE_MS = 5000;
 
 function maskPlayerLabel(playerId) {
@@ -82,7 +82,42 @@ class KenoManager {
   async init() {
     await this.ensureTables();
     await this.recoverInterruptedRounds();
+    await this.pruneOldHistory();
     await this.startOrResumeRound();
+  }
+
+  /**
+   * Keep drawn_numbers only for the latest 5 consecutive completed Keno rounds,
+   * and remove older empty rounds (0 tickets) so storage does not grow unbounded.
+   */
+  async pruneOldHistory() {
+    try {
+      await query(`
+        UPDATE keno_rounds
+        SET drawn_numbers = '{}'
+        WHERE status IN ('completed', 'cancelled')
+          AND COALESCE(array_length(drawn_numbers, 1), 0) > 0
+          AND id NOT IN (
+            SELECT id FROM keno_rounds
+            WHERE status = 'completed'
+            ORDER BY completed_at DESC NULLS LAST, created_at DESC
+            LIMIT 5
+          )
+      `);
+      await query(`
+        DELETE FROM keno_rounds
+        WHERE status IN ('completed', 'cancelled')
+          AND COALESCE(total_tickets, 0) = 0
+          AND id NOT IN (
+            SELECT id FROM keno_rounds
+            WHERE status = 'completed'
+            ORDER BY completed_at DESC NULLS LAST, created_at DESC
+            LIMIT 5
+          )
+      `);
+    } catch (err) {
+      console.warn('[KenoManager] History prune skipped:', err.message);
+    }
   }
 
   async recoverInterruptedRounds() {
@@ -220,8 +255,9 @@ class KenoManager {
       totalStaked: parseFloat(updatedRound.total_staked || 0),
     });
 
-    drawnNumbers.forEach((num, idx) => {
+    const revealNext = (idx) => {
       const timer = setTimeout(() => {
+        const num = drawnNumbers[idx];
         this.revealedNumbers = [...this.revealedNumbers, num];
         this.io.to('keno').emit('keno:ball_drawn', {
           roundId: updatedRound.id,
@@ -232,17 +268,23 @@ class KenoManager {
           drawnNumbers: this.revealedNumbers,
         });
 
-        if (idx === drawnNumbers.length - 1) {
+        if (idx + 1 < drawnNumbers.length) {
+          revealNext(idx + 1);
+        } else {
           const settleTimer = setTimeout(() => {
             this.settleRound(updatedRound.id, drawnNumbers).catch((err) => {
               console.error('[KenoManager] Settle error:', err.message);
             });
-          }, 400);
+          }, 800);
           this.drawTimers.push(settleTimer);
         }
-      }, (idx + 1) * DRAW_REVEAL_INTERVAL_MS);
+      }, DRAW_REVEAL_INTERVAL_MS);
       this.drawTimers.push(timer);
-    });
+    };
+
+    if (drawnNumbers.length > 0) {
+      revealNext(0);
+    }
   }
 
   async settleRound(roundId, drawnNumbers) {
@@ -375,6 +417,8 @@ class KenoManager {
           tickets,
         });
       }
+
+      await this.pruneOldHistory();
     }
 
     const nextTimer = setTimeout(() => {
@@ -517,7 +561,7 @@ class KenoManager {
          FROM keno_rounds
          WHERE status = 'completed'
          ORDER BY completed_at DESC
-         LIMIT 20`
+         LIMIT 5`
       ),
       userId
         ? query(
