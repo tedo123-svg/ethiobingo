@@ -26,7 +26,13 @@ export default function DashboardPage() {
   useEffect(() => { initialize(); }, []);
   useEffect(() => {
     if (isInitialized && !user) router.push('/login');
-    if (isInitialized && user) loadData();
+    if (isInitialized && user) {
+      if (['admin', 'superadmin'].includes(user.role)) {
+        router.replace('/admin');
+        return;
+      }
+      loadData();
+    }
   }, [isInitialized, user]);
 
   const loadData = async () => {

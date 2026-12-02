@@ -75,7 +75,6 @@ export default function Navbar() {
   if (!user) return null;
 
   const isAdmin = user.role === 'admin' || user.role === 'superadmin';
-  const isAdminPage = pathname === '/admin' || pathname?.startsWith('/admin/');
   const currentLang = languages.find(l => l.code === lang) || languages[0];
 
   return (
@@ -84,7 +83,7 @@ export default function Navbar() {
         <div className="flex items-center justify-between h-16">
 
           {/* Logo */}
-          <Link href="/dashboard" className="flex items-center gap-2">
+          <Link href={isAdmin ? '/admin' : '/dashboard'} className="flex items-center gap-2">
             <div className="w-8 h-8 bg-gold-gradient rounded-lg flex items-center justify-center">
               <span className="text-navy-950 font-black text-sm">EB</span>
             </div>
@@ -93,7 +92,7 @@ export default function Navbar() {
 
           {/* Desktop nav links */}
           <div className="hidden md:flex items-center gap-1">
-            {!isAdminPage && (
+            {!isAdmin && (
               <>
                 <Link href="/dashboard" className={isActive('/dashboard') ? 'nav-link-active' : 'nav-link'}>
                   <FaTachometerAlt size={14} /> {t('nav.dashboard')}
@@ -234,7 +233,7 @@ export default function Navbar() {
         {/* Mobile menu */}
         {menuOpen && (
           <div className="md:hidden border-t border-navy-700 py-3 space-y-1">
-            {!isAdminPage && (
+            {!isAdmin && (
               <>
                 <div className="flex items-center gap-2 px-3 py-2 bg-navy-800 rounded-lg mb-3">
                   <FaCoins className="text-gold-400" size={14} />

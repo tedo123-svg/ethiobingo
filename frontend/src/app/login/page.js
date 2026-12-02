@@ -16,7 +16,11 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => { initialize(); }, []);
-  useEffect(() => { if (isInitialized && user) router.push('/dashboard'); }, [isInitialized, user]);
+  useEffect(() => {
+    if (isInitialized && user) {
+      router.push(['admin', 'superadmin'].includes(user.role) ? '/admin' : '/dashboard');
+    }
+  }, [isInitialized, user]);
 
   if (!isInitialized || user) return <PageLoader />;
 
@@ -29,7 +33,8 @@ export default function LoginPage() {
     const result = await login(form.phone_number, form.password);
     if (result.success) {
       toast.success(t('auth.welcomeBack'));
-      router.push('/dashboard');
+      const loggedInUser = useAuthStore.getState().user;
+      router.push(['admin', 'superadmin'].includes(loggedInUser?.role) ? '/admin' : '/dashboard');
     } else {
       toast.error(result.message);
     }
