@@ -133,7 +133,58 @@ export default function DashboardPage() {
           </div>
         </motion.div>
 
-        {/* 2. Available Games — Right below the promotion */}
+        {/* 2. Both Games Explained — Bingo & Keno */}
+        <motion.section
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.05 }}
+          className="mb-8"
+        >
+          <h2 className="text-xl font-black text-white mb-4 flex items-center gap-2">
+            <FaStar className="text-gold-400" size={16} /> {t('dashboard.howGamesWork')}
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="card border border-gold-500/30 flex flex-col justify-between gap-4">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl">🎱</span>
+                    <h3 className="text-lg font-black text-white">{t('dashboard.bingoGuideTitle')}</h3>
+                  </div>
+                  <span className="text-xs font-semibold text-gold-400 bg-gold-500/10 border border-gold-500/30 rounded-full px-2.5 py-0.5">
+                    {t('dashboard.bingoGuideEntry')}
+                  </span>
+                </div>
+                <p className="text-sm text-gray-300 leading-relaxed">{t('dashboard.bingoGuideDesc')}</p>
+              </div>
+              <Link href="/rooms" className="btn-secondary inline-flex items-center justify-center gap-2 text-sm py-2 px-4 self-start">
+                <FaGamepad size={13} /> {t('dashboard.bingoGuideBtn')} <FaArrowRight size={11} />
+              </Link>
+            </div>
+
+            <div className="card border border-gold-500/30 flex flex-col justify-between gap-4">
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-8 h-8 rounded-lg bg-gold-gradient flex items-center justify-center text-navy-950">
+                      <FaTh size={15} />
+                    </span>
+                    <h3 className="text-lg font-black text-white">{t('dashboard.kenoGuideTitle')}</h3>
+                  </div>
+                  <span className="text-xs font-semibold text-green-400 bg-green-500/10 border border-green-500/30 rounded-full px-2.5 py-0.5">
+                    {t('dashboard.kenoGuideEntry')}
+                  </span>
+                </div>
+                <p className="text-sm text-gray-300 leading-relaxed">{t('dashboard.kenoGuideDesc')}</p>
+              </div>
+              <Link href="/keno" className="btn-primary inline-flex items-center justify-center gap-2 text-sm py-2 px-4 self-start">
+                <FaTh size={13} /> {t('dashboard.kenoGuideBtn')} <FaArrowRight size={11} />
+              </Link>
+            </div>
+          </div>
+        </motion.section>
+
+        {/* 3. Available Games — Right below */}
         <motion.section
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
