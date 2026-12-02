@@ -1,6 +1,6 @@
 const am = {
   // Common
-  appName: 'ኢትዮ ቢንጎ',
+  appName: 'HahuBingo',
   loading: 'በመጫን ላይ...',
   save: 'አስቀምጥ',
   cancel: 'ሰርዝ',
@@ -229,3 +229,4 @@ const am = {
 };
 
 export default am;
+

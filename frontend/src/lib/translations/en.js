@@ -1,6 +1,6 @@
 const en = {
   // Common
-  appName: 'ETHIO BINGO',
+  appName: 'HahuBingo',
   loading: 'Loading...',
   save: 'Save',
   cancel: 'Cancel',
@@ -229,3 +229,4 @@ const en = {
 };
 
 export default en;
+

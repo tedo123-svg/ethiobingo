@@ -78,3 +78,4 @@ export default function BingoCard({ card, sessionId, cardIndex = 0 }) {
     </div>
   );
 }
+

@@ -235,3 +235,4 @@ function SelectCardPageInner() {
 export default function SelectCardPage() {
   return <Suspense fallback={<PageLoader />}><SelectCardPageInner /></Suspense>;
 }
+

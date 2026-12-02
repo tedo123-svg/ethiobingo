@@ -18,14 +18,14 @@ export function LanguageProvider({ children }) {
   const [lang, setLang] = useState('en');
 
   useEffect(() => {
-    const saved = localStorage.getItem('ethio_bingo_lang');
+    const saved = localStorage.getItem('hahu_bingo_lang');
     if (saved && translations[saved]) setLang(saved);
   }, []);
 
   const changeLang = (code) => {
     if (!translations[code]) return;
     setLang(code);
-    localStorage.setItem('ethio_bingo_lang', code);
+    localStorage.setItem('hahu_bingo_lang', code);
   };
 
   // t('auth.signIn') → looks up translations[lang].auth.signIn with fallback to en
@@ -52,3 +52,4 @@ export function useLanguage() {
   if (!ctx) throw new Error('useLanguage must be used within LanguageProvider');
   return ctx;
 }
+

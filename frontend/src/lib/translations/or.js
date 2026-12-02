@@ -1,6 +1,6 @@
 const or = {
   // Common
-  appName: 'ETHIO BINGO',
+  appName: 'HahuBingo',
   loading: 'Fe\'amaa jira...',
   save: 'Olkaa\'i',
   cancel: 'Haqi',
@@ -229,3 +229,4 @@ const or = {
 };
 
 export default or;
+

@@ -16,8 +16,8 @@ const useAuthStore = create((set, get) => ({
     if (initPromise) return initPromise;
 
     initPromise = (async () => {
-      const token = localStorage.getItem('ethio_bingo_token');
-      const userStr = localStorage.getItem('ethio_bingo_user');
+      const token = localStorage.getItem('hahu_bingo_token');
+      const userStr = localStorage.getItem('hahu_bingo_user');
 
       if (token && userStr) {
         try {
@@ -25,15 +25,15 @@ const useAuthStore = create((set, get) => ({
           set({ token, user, isInitialized: true });
           const res = await api.get('/auth/me');
           if (res.data.success) {
-            localStorage.setItem('ethio_bingo_user', JSON.stringify(res.data.data));
+            localStorage.setItem('hahu_bingo_user', JSON.stringify(res.data.data));
             set({
               user: res.data.data,
               balance: parseFloat(res.data.data.available_balance || 0),
             });
           }
         } catch {
-          localStorage.removeItem('ethio_bingo_token');
-          localStorage.removeItem('ethio_bingo_user');
+          localStorage.removeItem('hahu_bingo_token');
+          localStorage.removeItem('hahu_bingo_user');
           set({ user: null, token: null, balance: 0, isInitialized: true });
         }
       } else if (token) {
@@ -41,14 +41,14 @@ const useAuthStore = create((set, get) => ({
           set({ token, isInitialized: true });
           const res = await api.get('/auth/me');
           if (res.data.success) {
-            localStorage.setItem('ethio_bingo_user', JSON.stringify(res.data.data));
+            localStorage.setItem('hahu_bingo_user', JSON.stringify(res.data.data));
             set({
               user: res.data.data,
               balance: parseFloat(res.data.data.available_balance || 0),
             });
           }
         } catch {
-          localStorage.removeItem('ethio_bingo_token');
+          localStorage.removeItem('hahu_bingo_token');
           set({ user: null, token: null, balance: 0, isInitialized: true });
         }
       } else {
@@ -65,8 +65,8 @@ const useAuthStore = create((set, get) => ({
     try {
       const res = await api.post('/auth/login', { phone_number, password });
       const { token, user, balance } = res.data.data;
-      localStorage.setItem('ethio_bingo_token', token);
-      localStorage.setItem('ethio_bingo_user', JSON.stringify(user));
+      localStorage.setItem('hahu_bingo_token', token);
+      localStorage.setItem('hahu_bingo_user', JSON.stringify(user));
       set({ token, user, balance: parseFloat(balance || 0), isLoading: false, isInitialized: true });
       return { success: true };
     } catch (error) {
@@ -81,8 +81,8 @@ const useAuthStore = create((set, get) => ({
       const res = await api.post('/auth/register', data);
       const { token, player_id, full_name, user, balance } = res.data.data;
       const userObj = user || { full_name, player_id, role: 'player' };
-      localStorage.setItem('ethio_bingo_token', token);
-      localStorage.setItem('ethio_bingo_user', JSON.stringify(userObj));
+      localStorage.setItem('hahu_bingo_token', token);
+      localStorage.setItem('hahu_bingo_user', JSON.stringify(userObj));
       set({ token, user: userObj, balance: parseFloat(balance || 0), isLoading: false, isInitialized: true });
       return { success: true };
     } catch (error) {
@@ -92,8 +92,8 @@ const useAuthStore = create((set, get) => ({
   },
 
   logout: () => {
-    localStorage.removeItem('ethio_bingo_token');
-    localStorage.removeItem('ethio_bingo_user');
+    localStorage.removeItem('hahu_bingo_token');
+    localStorage.removeItem('hahu_bingo_user');
     initPromise = null;
     set({ user: null, token: null, balance: 0 });
     window.location.href = '/';
@@ -112,3 +112,4 @@ const useAuthStore = create((set, get) => ({
 }));
 
 export default useAuthStore;
+

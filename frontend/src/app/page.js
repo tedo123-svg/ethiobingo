@@ -47,7 +47,7 @@ export default function HomePage() {
               <div className="w-10 h-10 bg-gold-gradient rounded-xl flex items-center justify-center">
                 <span className="text-navy-950 font-black">EB</span>
               </div>
-              <span className="text-gold-gradient font-black text-2xl">ETHIO BINGO</span>
+              <span className="text-gold-gradient font-black text-2xl">HahuBingo</span>
             </div>
             <div className="flex items-center gap-3">
               <Link href="/login" className="btn-secondary py-2 px-5 text-sm">Sign In</Link>
@@ -171,10 +171,11 @@ export default function HomePage() {
 
       {/* Footer */}
       <footer className="border-t border-navy-800 py-8 text-center text-gray-600 text-xs px-4">
-        <p className="mb-2">ETHIO BINGO · Premium Multiplayer Bingo Platform · Ethiopia</p>
+        <p className="mb-2">HahuBingo · Premium Multiplayer Bingo Platform · Ethiopia</p>
         <p>⚠️ This platform operates in Demo Mode. Real-money gaming requires valid gambling licenses.</p>
         <p className="mt-2">18+ only · Play Responsibly · <Link href="/responsible-gaming" className="text-gold-600 hover:text-gold-400">Responsible Gaming</Link></p>
       </footer>
     </div>
   );
 }
+

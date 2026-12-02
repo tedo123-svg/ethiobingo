@@ -43,7 +43,7 @@ export default function ForgotPasswordPage() {
             <div className="w-12 h-12 bg-gold-gradient rounded-2xl flex items-center justify-center">
               <span className="text-navy-950 font-black text-lg">EB</span>
             </div>
-            <span className="text-gold-gradient font-black text-3xl">ETHIO BINGO</span>
+            <span className="text-gold-gradient font-black text-3xl">HahuBingo</span>
           </Link>
           <h1 className="text-2xl font-bold text-white">{t('auth.forgotPasswordTitle')}</h1>
           <p className="text-gray-400 text-sm mt-1">{t('auth.forgotPasswordSubtitle')}</p>
@@ -88,3 +88,4 @@ export default function ForgotPasswordPage() {
     </div>
   );
 }
+

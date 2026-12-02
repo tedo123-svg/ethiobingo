@@ -130,7 +130,7 @@ app.use('/api/profile', profileRoutes);
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
-    platform: 'ETHIO BINGO',
+    platform: 'HahuBingo',
     version: '1.0.0',
     demo_mode: process.env.DEMO_MODE === 'true',
     timestamp: new Date().toISOString(),
@@ -143,7 +143,7 @@ app.get('/api/disclaimer', (req, res) => {
     demo_mode: process.env.DEMO_MODE === 'true',
     message: process.env.DEMO_MODE === 'true'
       ? '⚠️ DEMO MODE: This platform is operating in demo mode. No real money transactions are processed. Real-money mode requires valid gambling licenses and payment-provider authorization.'
-      : '🎮 ETHIO BINGO - Real-money gaming platform. Gamble responsibly. 18+ only.',
+      : '🎮 HahuBingo - Real-money gaming platform. Gamble responsibly. 18+ only.',
     min_age: 18,
     responsible_gaming: 'https://ethiobingo.com/responsible-gaming',
   });
@@ -165,7 +165,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 server.listen(PORT, HOST, () => {
   console.log('');
   console.log('  ╔══════════════════════════════════════════╗');
-  console.log('  ║         ETHIO BINGO BACKEND              ║');
+  console.log('  ║         HahuBingo BACKEND              ║');
   console.log('  ╠══════════════════════════════════════════╣');
   console.log(`  ║  Server: http://localhost:${PORT}           ║`);
   console.log(`  ║  Mode:   ${(process.env.NODE_ENV || 'development').padEnd(32)} ║`);
@@ -175,3 +175,4 @@ server.listen(PORT, HOST, () => {
 });
 
 module.exports = { app, server, io };
+

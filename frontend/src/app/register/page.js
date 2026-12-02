@@ -30,7 +30,7 @@ export default function RegisterPage() {
     }
     const result = await register(form);
     if (result.success) {
-      toast.success('Welcome to ETHIO BINGO! 🎉');
+      toast.success('Welcome to HahuBingo! 🎉');
       router.push('/dashboard');
     } else {
       toast.error(result.message);
@@ -58,7 +58,7 @@ export default function RegisterPage() {
             <div className="w-12 h-12 bg-gold-gradient rounded-2xl flex items-center justify-center">
               <span className="text-navy-950 font-black text-lg">EB</span>
             </div>
-            <span className="text-gold-gradient font-black text-3xl">ETHIO BINGO</span>
+            <span className="text-gold-gradient font-black text-3xl">HahuBingo</span>
           </Link>
           <h1 className="text-2xl font-bold text-white">{t('auth.createAccount')}</h1>
           <p className="text-gray-400 text-sm mt-1">{t('auth.joinThousands')}</p>
@@ -128,3 +128,4 @@ export default function RegisterPage() {
     </div>
   );
 }
+

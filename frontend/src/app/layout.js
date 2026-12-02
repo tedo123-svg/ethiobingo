@@ -3,7 +3,7 @@ import { Toaster } from 'react-hot-toast';
 import { LanguageProvider } from '../lib/LanguageContext';
 
 export const metadata = {
-  title: 'ETHIO BINGO – Premier Multiplayer Bingo Platform',
+  title: 'HahuBingo – Premier Multiplayer Bingo Platform',
   description: 'Play multiplayer Bingo and win real prizes. Ethiopia\'s premium online Bingo platform.',
   keywords: 'bingo, ethiopia, multiplayer, gaming, prizes',
 };
@@ -48,3 +48,5 @@ export default function RootLayout({ children }) {
     </html>
   );
 }
+
+

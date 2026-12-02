@@ -24,7 +24,7 @@ export default function ResponsibleGamingPage() {
           <div className="bg-amber-950/40 border border-amber-700/50 rounded-xl p-4">
             <p className="text-amber-300 text-sm font-medium">Demo Mode Notice</p>
             <p className="text-amber-400/80 text-xs mt-1">
-              ETHIO BINGO currently operates in demo mode. No real-money transactions are processed.
+              HahuBingo currently operates in demo mode. No real-money transactions are processed.
             </p>
           </div>
 
@@ -53,3 +53,4 @@ export default function ResponsibleGamingPage() {
     </div>
   );
 }
+

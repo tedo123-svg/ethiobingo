@@ -11,7 +11,7 @@ api.interceptors.request.use(
   (config) => {
     config.baseURL = `${getApiUrl()}/api`;
     if (typeof window !== 'undefined') {
-      const token = localStorage.getItem('ethio_bingo_token');
+      const token = localStorage.getItem('hahu_bingo_token');
       if (token) config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -29,8 +29,8 @@ api.interceptors.response.use(
       const isAuthPage = window.location.pathname === '/login' || window.location.pathname === '/register';
 
       if (!isAuthRequest) {
-        localStorage.removeItem('ethio_bingo_token');
-        localStorage.removeItem('ethio_bingo_user');
+        localStorage.removeItem('hahu_bingo_token');
+        localStorage.removeItem('hahu_bingo_user');
         if (!isAuthPage) {
           window.location.href = '/login';
         }
@@ -41,3 +41,4 @@ api.interceptors.response.use(
 );
 
 export default api;
+

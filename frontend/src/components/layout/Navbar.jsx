@@ -88,7 +88,7 @@ export default function Navbar() {
             <div className="w-8 h-8 bg-gold-gradient rounded-lg flex items-center justify-center">
               <span className="text-navy-950 font-black text-sm">EB</span>
             </div>
-            <span className="text-gold-gradient font-black text-xl hidden sm:block">ETHIO BINGO</span>
+            <span className="text-gold-gradient font-black text-xl hidden sm:block">HahuBingo</span>
           </Link>
 
           {/* Desktop nav links */}
@@ -284,3 +284,4 @@ export default function Navbar() {
     </nav>
   );
 }
+
