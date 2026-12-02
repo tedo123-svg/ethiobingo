@@ -728,11 +728,15 @@ export default function KenoPage() {
   const submitBatchTickets = async (ticketsToSend, clearQueueAfter) => {
     setPlacing(true);
     try {
-      const res = await api.post('/keno/bet-batch', {
-        tickets: ticketsToSend.map((item) => ({ numbers: item.numbers, stake: item.stake })),
-      });
+      const res = ticketsToSend.length === 1
+        ? await api.post('/keno/bet', { numbers: ticketsToSend[0].numbers, stake: ticketsToSend[0].stake })
+        : await api.post('/keno/bet-batch', {
+            tickets: ticketsToSend.map((item) => ({ numbers: item.numbers, stake: item.stake })),
+          });
       if (res.data.success) {
-        const { tickets, round, balanceAfter } = res.data.data;
+        const data = res.data.data;
+        const tickets = Array.isArray(data.tickets) ? data.tickets : (data.ticket ? [data.ticket] : []);
+        const { round, balanceAfter } = data;
         toast.success(`${tickets.length} ticket${tickets.length > 1 ? 's' : ''} placed on Round #${round.round_number}!`);
         setCurrentRound(round);
         if (clearQueueAfter) {

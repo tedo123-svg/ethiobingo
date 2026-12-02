@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
+import toast from 'react-hot-toast';
 import {
   FaCoins, FaBell, FaBars, FaTimes,
   FaSignOutAlt, FaWallet, FaTachometerAlt, FaGamepad,
@@ -75,7 +76,8 @@ export default function Navbar() {
     }
   };
 
-  const clearAllNotifications = async () => {
+  const clearAllNotifications = async (e) => {
+    if (e) e.stopPropagation();
     const prev = notifications;
     const prevUnread = unreadCount;
     setNotificationsState([], 0);
@@ -83,6 +85,7 @@ export default function Navbar() {
       await api.delete('/profile/notifications');
     } catch {
       setNotificationsState(prev, prevUnread);
+      toast.error('Failed to clear notifications');
     }
   };
 
@@ -167,7 +170,7 @@ export default function Navbar() {
                 <span className="text-xs font-bold hidden sm:block">{currentLang.label}</span>
               </button>
               {langOpen && (
-                <div className="absolute right-0 mt-2 w-44 bg-navy-800 border border-navy-600 rounded-2xl shadow-xl z-50 overflow-hidden">
+                <div className="fixed left-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 w-44 bg-navy-800 border border-navy-600 rounded-2xl shadow-xl z-50 overflow-hidden">
                   {languages.map(l => (
                     <button
                       key={l.code}
@@ -198,14 +201,14 @@ export default function Navbar() {
                 )}
               </button>
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 bg-navy-800 border border-navy-600 rounded-2xl shadow-xl z-50 overflow-hidden">
-                  <div className="p-4 border-b border-navy-700 flex items-center justify-between">
-                    <h3 className="font-bold text-white">{t('nav.notifications')}</h3>
+                <div className="fixed left-3 right-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80 bg-navy-800 border border-navy-600 rounded-2xl shadow-xl z-50 overflow-hidden">
+                  <div className="p-3.5 sm:p-4 border-b border-navy-700 flex items-center justify-between gap-2">
+                    <h3 className="font-bold text-white text-sm sm:text-base">{t('nav.notifications')}</h3>
                     {notifications.length > 0 && (
                       <button
                         type="button"
                         onClick={clearAllNotifications}
-                        className="text-xs text-red-400 hover:text-red-300 font-medium"
+                        className="text-xs text-red-400 hover:text-red-300 font-semibold px-2 py-1 rounded hover:bg-red-900/20"
                       >
                         {t('nav.clearAll')}
                       </button>

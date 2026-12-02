@@ -18,33 +18,21 @@ function parsePositiveAmount(amount) {
 async function debitWallet(client, { userId, amount, type, referenceId, referenceType, description, isDemo = false }) {
   const amt = parsePositiveAmount(amount);
   const idempotencyKey = uuidv4();
+  const wagerDelta = type === 'game_entry' ? amt : 0;
 
-  const res = await client.query(
-    `WITH updated AS (
-       UPDATE wallets
-       SET available_balance = ROUND((available_balance - $2::numeric)::numeric, 2),
-           total_wagered = total_wagered + CASE WHEN $3 = 'game_entry' THEN $2::numeric ELSE 0 END,
-           updated_at = NOW()
-       WHERE user_id = $1 AND available_balance >= $2::numeric
-       RETURNING id,
-         ROUND((available_balance + $2::numeric)::numeric, 2) AS balance_before,
-         available_balance AS balance_after
-     ),
-     tx AS (
-       INSERT INTO wallet_transactions
-         (idempotency_key, wallet_id, user_id, transaction_type, amount, balance_before, balance_after,
-          reference_id, reference_type, description, status, is_demo)
-       SELECT $4, id, $1, $3, $2::numeric, balance_before, balance_after, $5, $6, $7, 'completed', $8
-       FROM updated
-       RETURNING id
-     )
-     SELECT tx.id AS transaction_id, updated.balance_before, updated.balance_after
-     FROM updated
-     JOIN tx ON TRUE`,
-    [userId, amt, type, idempotencyKey, referenceId, referenceType, description, isDemo]
+  const updatedRes = await client.query(
+    `UPDATE wallets
+     SET available_balance = ROUND((available_balance - $2::numeric)::numeric, 2),
+         total_wagered = total_wagered + $3::numeric,
+         updated_at = NOW()
+     WHERE user_id = $1 AND available_balance >= $2::numeric
+     RETURNING id,
+       ROUND((available_balance + $2::numeric)::numeric, 2) AS balance_before,
+       available_balance AS balance_after`,
+    [userId, amt, wagerDelta]
   );
 
-  if (res.rows.length === 0) {
+  if (updatedRes.rows.length === 0) {
     const walletRes = await client.query(
       'SELECT available_balance FROM wallets WHERE user_id = $1',
       [userId]
@@ -54,12 +42,21 @@ async function debitWallet(client, { userId, amount, type, referenceId, referenc
     throw new Error(`Insufficient balance. Available: ${balanceBefore} ETB, Required: ${amt} ETB`);
   }
 
-  const row = res.rows[0];
-  return {
-    transactionId: row.transaction_id,
-    balanceBefore: parseFloat(row.balance_before),
-    balanceAfter: parseFloat(row.balance_after),
-  };
+  const wallet = updatedRes.rows[0];
+  const balanceBefore = parseFloat(wallet.balance_before);
+  const balanceAfter = parseFloat(wallet.balance_after);
+
+  const txRes = await client.query(
+    `INSERT INTO wallet_transactions
+      (idempotency_key, wallet_id, user_id, transaction_type, amount, balance_before, balance_after,
+       reference_id, reference_type, description, status, is_demo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'completed',$11)
+     RETURNING id`,
+    [idempotencyKey, wallet.id, userId, type, amt, balanceBefore, balanceAfter,
+     referenceId, referenceType, description, isDemo]
+  );
+
+  return { transactionId: txRes.rows[0].id, balanceBefore, balanceAfter };
 }
 
 /**
@@ -68,41 +65,39 @@ async function debitWallet(client, { userId, amount, type, referenceId, referenc
 async function creditWallet(client, { userId, amount, type, referenceId, referenceType, description, isDemo = false }) {
   const amt = parsePositiveAmount(amount);
   const idempotencyKey = uuidv4();
+  const depositDelta = type === 'deposit' ? amt : 0;
+  const winningsDelta = type === 'prize_win' ? amt : 0;
 
-  const res = await client.query(
-    `WITH updated AS (
-       UPDATE wallets
-       SET available_balance = ROUND((available_balance + $2::numeric)::numeric, 2),
-           total_deposited = total_deposited + CASE WHEN $3 = 'deposit' THEN $2::numeric ELSE 0 END,
-           total_winnings = total_winnings + CASE WHEN $3 = 'prize_win' THEN $2::numeric ELSE 0 END,
-           updated_at = NOW()
-       WHERE user_id = $1
-       RETURNING id,
-         ROUND((available_balance - $2::numeric)::numeric, 2) AS balance_before,
-         available_balance AS balance_after
-     ),
-     tx AS (
-       INSERT INTO wallet_transactions
-         (idempotency_key, wallet_id, user_id, transaction_type, amount, balance_before, balance_after,
-          reference_id, reference_type, description, status, is_demo)
-       SELECT $4, id, $1, $3, $2::numeric, balance_before, balance_after, $5, $6, $7, 'completed', $8
-       FROM updated
-       RETURNING id
-     )
-     SELECT tx.id AS transaction_id, updated.balance_before, updated.balance_after
-     FROM updated
-     JOIN tx ON TRUE`,
-    [userId, amt, type, idempotencyKey, referenceId, referenceType, description, isDemo]
+  const updatedRes = await client.query(
+    `UPDATE wallets
+     SET available_balance = ROUND((available_balance + $2::numeric)::numeric, 2),
+         total_deposited = total_deposited + $3::numeric,
+         total_winnings = total_winnings + $4::numeric,
+         updated_at = NOW()
+     WHERE user_id = $1
+     RETURNING id,
+       ROUND((available_balance - $2::numeric)::numeric, 2) AS balance_before,
+       available_balance AS balance_after`,
+    [userId, amt, depositDelta, winningsDelta]
   );
 
-  if (res.rows.length === 0) throw new Error('Wallet not found');
+  if (updatedRes.rows.length === 0) throw new Error('Wallet not found');
 
-  const row = res.rows[0];
-  return {
-    transactionId: row.transaction_id,
-    balanceBefore: parseFloat(row.balance_before),
-    balanceAfter: parseFloat(row.balance_after),
-  };
+  const wallet = updatedRes.rows[0];
+  const balanceBefore = parseFloat(wallet.balance_before);
+  const balanceAfter = parseFloat(wallet.balance_after);
+
+  const txRes = await client.query(
+    `INSERT INTO wallet_transactions
+      (idempotency_key, wallet_id, user_id, transaction_type, amount, balance_before, balance_after,
+       reference_id, reference_type, description, status, is_demo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'completed',$11)
+     RETURNING id`,
+    [idempotencyKey, wallet.id, userId, type, amt, balanceBefore, balanceAfter,
+     referenceId, referenceType, description, isDemo]
+  );
+
+  return { transactionId: txRes.rows[0].id, balanceBefore, balanceAfter };
 }
 
 /**

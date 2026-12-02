@@ -154,7 +154,11 @@ const useAuthStore = create((set, get) => ({
     } catch {}
   },
 
-  setNotificationsState: (notifications, unreadCount) => set({ notifications, unreadCount }),
+  setNotificationsState: (notifications, unreadCount) => set({
+    notifications,
+    unreadCount,
+    lastNotificationsFetch: Date.now(),
+  }),
 }));
 
 export default useAuthStore;
