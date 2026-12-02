@@ -151,8 +151,8 @@ export default function Navbar() {
           {/* Right side */}
           <div className="flex items-center gap-2">
 
-            {/* Balance / Revenue */}
-            {isAdmin ? (
+            {/* Admin Revenue */}
+            {isAdmin && (
               <div className="hidden sm:flex items-center gap-2 bg-navy-800 border border-gold-500/30 rounded-xl px-3 py-2">
                 <FaCoins className="text-gold-400" size={14} />
                 <div className="flex flex-col leading-none">
@@ -161,11 +161,6 @@ export default function Navbar() {
                     {platformRevenue !== null ? platformRevenue.toFixed(2) : '...'} ETB
                   </span>
                 </div>
-              </div>
-            ) : (
-              <div className="hidden sm:flex items-center gap-2 bg-navy-800 border border-gold-500/30 rounded-xl px-3 py-2">
-                <FaCoins className="text-gold-400" size={14} />
-                <span className="text-gold-400 font-bold text-sm">{parseFloat(balance || 0).toFixed(2)} ETB</span>
               </div>
             )}
 
@@ -271,6 +266,20 @@ export default function Navbar() {
               <FaSignOutAlt size={18} />
             </button>
 
+            {/* Player Balance (top-right corner -> Wallet / Deposit & Withdraw) */}
+            {!isAdmin && (
+              <Link
+                href="/wallet"
+                title={`${t('dashboard.deposit')} & ${t('dashboard.withdraw')}`}
+                className="flex items-center gap-1.5 sm:gap-2 bg-navy-800 hover:bg-navy-700 border border-gold-500/40 hover:border-gold-400 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 transition-colors whitespace-nowrap"
+              >
+                <FaCoins className="text-gold-400 flex-shrink-0" size={14} />
+                <span className="text-gold-400 font-bold text-xs sm:text-sm">
+                  {parseFloat(balance || 0).toFixed(2)} ETB
+                </span>
+              </Link>
+            )}
+
             {/* Mobile menu toggle */}
             <button
               className="md:hidden p-2 rounded-lg hover:bg-navy-700 transition-colors"
@@ -286,10 +295,17 @@ export default function Navbar() {
           <div className="md:hidden border-t border-navy-700 py-3 space-y-1">
             {!isAdmin && (
               <>
-                <div className="flex items-center gap-2 px-3 py-2 bg-navy-800 rounded-lg mb-3">
-                  <FaCoins className="text-gold-400" size={14} />
-                  <span className="text-gold-400 font-bold">{parseFloat(balance || 0).toFixed(2)} ETB</span>
-                </div>
+                <Link
+                  href="/wallet"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center justify-between px-3 py-2 bg-navy-800 hover:bg-navy-700 border border-gold-500/30 rounded-lg mb-3 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <FaCoins className="text-gold-400" size={14} />
+                    <span className="text-gold-400 font-bold">{parseFloat(balance || 0).toFixed(2)} ETB</span>
+                  </span>
+                  <span className="text-xs text-gray-400">{t('dashboard.deposit')} / {t('dashboard.withdraw')} →</span>
+                </Link>
                 <Link href="/dashboard" className="nav-link" onClick={() => setMenuOpen(false)}>
                   <FaTachometerAlt size={14} /> {t('nav.dashboard')}
                 </Link>

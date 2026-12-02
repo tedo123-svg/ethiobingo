@@ -78,6 +78,15 @@ const or = {
     playNow: 'Amma Taphadhu',
     deposit: 'Galchi',
     withdraw: 'Baasi',
+    promoBadge: 'Bingo Kallattii · Kuufama Badhaasaa 85% Moo\'adhaa',
+    promoTitle: 'Bingo Taphadhaa, Badhaasa Guddaa Moo\'adhaa',
+    promoSubtitle: 'Kutaa filadhaa, kaardii carraa keessanii (1–80) qabadhaa, BINGO jedhaa kaffaltii ETB saffisaa argadhaa.',
+    promoHighlight1: 'Kutaalee 4 · 20–500 ETB',
+    promoHighlight2: '85% Injifataaf',
+    promoHighlight3: 'Ofumaan ykn Harkaan',
+    availableGames: 'Taphoota Jiran',
+    viewAllRooms: 'Kutaalee Hunda',
+    noRooms: 'Yeroo ammaa kutaan taphaa banaa hin jiru.',
   },
 
   // Rooms

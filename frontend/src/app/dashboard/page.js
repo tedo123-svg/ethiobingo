@@ -2,11 +2,12 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { FaCoins, FaArrowUp, FaArrowDown, FaTrophy, FaGamepad, FaHistory, FaUser, FaEye } from 'react-icons/fa';
+import { FaCoins, FaArrowDown, FaTrophy, FaGamepad, FaHistory, FaUser, FaStar, FaArrowRight } from 'react-icons/fa';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import useAuthStore from '../../store/authStore';
 import Navbar from '../../components/layout/Navbar';
+import RoomCard from '../../components/game/RoomCard';
 import api from '../../lib/api';
 import { PageLoader } from '../../components/ui/LoadingSpinner';
 import { formatDistanceToNow } from 'date-fns';
@@ -20,7 +21,7 @@ export default function DashboardPage() {
   const [stats, setStats] = useState(null);
   const [recentGames, setRecentGames] = useState([]);
   const [recentTx, setRecentTx] = useState([]);
-  const [liveRooms, setLiveRooms] = useState([]);
+  const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => { initialize(); }, []);
@@ -47,54 +48,121 @@ export default function DashboardPage() {
       if (statsRes.data.success) setStats(statsRes.data.data);
       if (gamesRes.data.success) setRecentGames(gamesRes.data.data.games || []);
       if (txRes.data.success) setRecentTx(txRes.data.data.transactions || []);
-      if (roomsRes.data.success) {
-        setLiveRooms(roomsRes.data.data.filter(r => r.session_status === 'active'));
-      }
+      if (roomsRes.data.success) setRooms(roomsRes.data.data || []);
       refreshBalance();
     } catch { toast.error('Failed to load dashboard data'); }
     finally { setLoading(false); }
   };
 
+  const handleJoinRoom = (room) => {
+    if (parseFloat(balance) < parseFloat(room.entry_fee)) {
+      toast.error(`Insufficient balance. You need ${room.entry_fee} ETB.`);
+      return;
+    }
+    router.push(`/rooms/select-card?roomId=${room.id}&name=${encodeURIComponent(room.name)}&tier=${room.tier}&fee=${room.entry_fee}`);
+  };
+
+  const handleWatchRoom = (room) => {
+    if (!room.active_session_id) return;
+    router.push(`/game/watch?sessionId=${room.active_session_id}`);
+  };
+
   if (!isInitialized || !user) return <PageLoader />;
   if (loading) return <><Navbar /><PageLoader /></>;
+
+  const liveCount = rooms.filter(r => r.session_status === 'active').length;
 
   return (
     <div className="min-h-screen">
       <Navbar />
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
 
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
-          <h1 className="text-3xl font-black text-white">
-            {t('dashboard.welcome')}, <span className="text-gold-gradient">{user.full_name?.split(' ')[0]}!</span>
-          </h1>
-          <p className="text-gray-400 mt-1">Player ID: {user.player_id}</p>
-        </motion.div>
-
-        {/* Wallet card */}
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
-          className="bg-gradient-to-br from-navy-800 to-navy-900 border border-gold-500/30 rounded-2xl p-6 mb-8 shadow-gold relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-gold-500/5 rounded-full -translate-y-32 translate-x-32" />
-          <div className="relative">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div>
-                <p className="text-gray-400 text-sm mb-1">{t('dashboard.balance')}</p>
-                <div className="text-5xl font-black text-gold-400">{parseFloat(balance || 0).toFixed(2)}</div>
-                <div className="text-gold-600 text-lg font-medium">ETB</div>
-                {wallet?.pending_deposit > 0 && (
-                  <p className="text-xs text-yellow-400 mt-2">+ {parseFloat(wallet.pending_deposit).toFixed(2)} ETB pending deposit</p>
+        {/* 1. Game Promotion Hero — First thing the player sees */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-gradient-to-br from-navy-800 via-navy-900 to-navy-950 border border-gold-500/40 rounded-2xl p-6 sm:p-8 mb-8 shadow-gold relative overflow-hidden"
+        >
+          <div className="absolute top-0 right-0 w-72 h-72 bg-gold-500/10 rounded-full -translate-y-32 translate-x-32 pointer-events-none" />
+          <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+            <div className="max-w-2xl">
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                <span className="inline-flex items-center gap-1.5 bg-gold-500/15 border border-gold-500/30 rounded-full px-3 py-1 text-xs font-semibold text-gold-400">
+                  <FaStar size={11} /> {t('dashboard.promoBadge')}
+                </span>
+                {liveCount > 0 && (
+                  <span className="inline-flex items-center gap-1.5 bg-green-500/15 border border-green-500/30 rounded-full px-3 py-1 text-xs font-semibold text-green-400">
+                    <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
+                    {liveCount} Live {liveCount === 1 ? 'Game' : 'Games'}
+                  </span>
                 )}
               </div>
-              <div className="flex gap-3">
-                <Link href="/wallet#deposit" className="btn-primary flex items-center gap-2">
-                  <FaArrowDown size={14} /> {t('dashboard.deposit')}
-                </Link>
-                <Link href="/wallet#withdraw" className="btn-secondary flex items-center gap-2">
-                  <FaArrowUp size={14} /> {t('dashboard.withdraw')}
-                </Link>
+
+              <p className="text-sm text-gray-400 mb-1">
+                {t('dashboard.welcome')}, <span className="text-white font-semibold">{user.full_name?.split(' ')[0]}</span> · {user.player_id}
+              </p>
+              <h1 className="text-3xl sm:text-4xl font-black text-white leading-tight mb-3">
+                {t('dashboard.promoTitle')}
+              </h1>
+              <p className="text-gray-300 text-sm sm:text-base mb-5">
+                {t('dashboard.promoSubtitle')}
+              </p>
+
+              <div className="flex flex-wrap gap-2 text-xs text-gray-300">
+                <span className="bg-navy-900/90 border border-navy-700 rounded-lg px-3 py-1.5">🎱 {t('dashboard.promoHighlight1')}</span>
+                <span className="bg-navy-900/90 border border-navy-700 rounded-lg px-3 py-1.5">🏆 {t('dashboard.promoHighlight2')}</span>
+                <span className="bg-navy-900/90 border border-navy-700 rounded-lg px-3 py-1.5">⚡ {t('dashboard.promoHighlight3')}</span>
               </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row lg:flex-col gap-3 flex-shrink-0">
+              <Link href="/rooms" className="btn-primary flex items-center justify-center gap-2 py-3 px-6 text-base whitespace-nowrap">
+                <FaGamepad size={16} /> {t('dashboard.playNow')} <FaArrowRight size={13} />
+              </Link>
+              {wallet?.pending_deposit > 0 && (
+                <Link href="/wallet" className="text-xs text-yellow-400 hover:underline text-center">
+                  + {parseFloat(wallet.pending_deposit).toFixed(2)} ETB pending deposit
+                </Link>
+              )}
             </div>
           </div>
         </motion.div>
+
+        {/* 2. Available Games — Right below the promotion */}
+        <motion.section
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.1 }}
+          className="mb-8"
+        >
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-2xl font-black text-white flex items-center gap-2">
+              <FaGamepad className="text-gold-400" size={20} /> {t('dashboard.availableGames')}
+            </h2>
+            <Link href="/rooms" className="text-gold-400 text-sm font-medium hover:text-gold-300 flex items-center gap-1">
+              {t('dashboard.viewAllRooms')} <FaArrowRight size={12} />
+            </Link>
+          </div>
+
+          {rooms.length === 0 ? (
+            <div className="card text-center py-8 text-gray-400">
+              {t('dashboard.noRooms')}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              {rooms.map((room) => (
+                <RoomCard
+                  key={room.id}
+                  room={room}
+                  onJoin={handleJoinRoom}
+                  onWatch={handleWatchRoom}
+                  isJoining={false}
+                  disabled={false}
+                />
+              ))}
+            </div>
+          )}
+        </motion.section>
 
         {stats && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
@@ -116,62 +184,8 @@ export default function DashboardPage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.3 }} className="lg:col-span-2">
-
-            {/* Live games banner */}
-            {liveRooms.length > 0 && (
-              <div className="card mb-4 border border-green-700/40 bg-green-950/20">
-                <div className="flex items-center gap-2 mb-3">
-                  <span className="w-2.5 h-2.5 bg-green-400 rounded-full animate-pulse" />
-                  <h2 className="text-base font-bold text-green-300">Games Live Now</h2>
-                </div>
-                <div className="space-y-2">
-                  {liveRooms.map(room => (
-                    <div key={room.id} className="flex items-center justify-between bg-navy-900 rounded-xl px-3 py-2 gap-3">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse flex-shrink-0" />
-                        <div>
-                          <p className="text-sm font-bold text-white">{room.name}</p>
-                          <p className="text-xs text-gray-500">
-                            {room.current_players} players · {parseFloat(room.total_prize_pool || 0).toFixed(0)} ETB prize
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => router.push(`/game/watch?sessionId=${room.active_session_id}`)}
-                        className="flex items-center gap-1.5 btn-secondary text-xs py-1.5 px-3 whitespace-nowrap"
-                      >
-                        <FaEye size={11} /> Watch
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="card">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-bold text-white">{t('dashboard.playNow')}</h2>
-                <Link href="/rooms" className="text-gold-400 text-sm hover:text-gold-300">{t('rooms.title')} →</Link>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                {[
-                  { name: 'Bronze Bingo', tier: 'bronze', fee: 20, border: 'border-amber-700/40' },
-                  { name: 'Silver Bingo', tier: 'silver', fee: 50, border: 'border-gray-500/40' },
-                  { name: 'Gold Bingo',   tier: 'gold',   fee: 100, border: 'border-yellow-600/40' },
-                  { name: 'Diamond Bingo',tier: 'diamond',fee: 500, border: 'border-cyan-600/40' },
-                ].map((room) => (
-                  <Link key={room.tier} href="/rooms"
-                    className={`bg-navy-900 border ${room.border} rounded-xl p-4 hover:bg-navy-800 transition-all group`}>
-                    <div className="text-2xl mb-2">🎱</div>
-                    <div className="font-bold text-white group-hover:text-gold-400 transition-colors text-sm">{room.name}</div>
-                    <div className="text-gold-400 font-black">{room.fee} ETB</div>
-                    <div className="text-xs text-gray-500 mt-1">{t('rooms.entryFee')}</div>
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            {recentGames.length > 0 && (
-              <div className="card mt-4">
+            {recentGames.length > 0 ? (
+              <div className="card">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-lg font-bold text-white flex items-center gap-2">
                     <FaHistory size={16} className="text-gray-400" /> Recent Games
@@ -196,6 +210,13 @@ export default function DashboardPage() {
                     </div>
                   ))}
                 </div>
+              </div>
+            ) : (
+              <div className="card text-center py-8">
+                <p className="text-gray-400 text-sm mb-3">No recent games yet. Join a room above to start playing!</p>
+                <Link href="/rooms" className="btn-primary inline-flex items-center gap-2 text-sm py-2 px-4">
+                  <FaGamepad size={14} /> {t('dashboard.playNow')}
+                </Link>
               </div>
             )}
           </motion.div>

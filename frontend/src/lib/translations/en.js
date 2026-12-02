@@ -78,6 +78,15 @@ const en = {
     playNow: 'Play Now',
     deposit: 'Deposit',
     withdraw: 'Withdraw',
+    promoBadge: 'Live Multiplayer Bingo · Win Up to 85% of Every Pool',
+    promoTitle: 'Play Bingo, Win Big in Real Time',
+    promoSubtitle: 'Pick a room, choose your lucky card (1–80), and shout BINGO for instant ETB payouts.',
+    promoHighlight1: '4 Rooms · 20–500 ETB',
+    promoHighlight2: '85% Winner Payout',
+    promoHighlight3: 'Auto or Manual Play',
+    availableGames: 'Available Games',
+    viewAllRooms: 'All Rooms',
+    noRooms: 'No game rooms available right now.',
   },
 
   // Rooms

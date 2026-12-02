@@ -78,6 +78,15 @@ const am = {
     playNow: 'አሁን ተጫወት',
     deposit: 'ተቀምጦ',
     withdraw: 'አውጣ',
+    promoBadge: 'ቀጥታ ቢንጎ · ከሽልማት ፈንዱ 85% ያሸንፉ',
+    promoTitle: 'ቢንጎ ይጫወቱ፣ በቀጥታ ትልቅ ሽልማት ያሸንፉ',
+    promoSubtitle: 'ክፍል ይምረጡ፣ እድለኛ ካርድዎን (1–80) ይያዙ እና ቢንጎ በማለት ፈጣን የብር ክፍያ ያግኙ።',
+    promoHighlight1: '4 ክፍሎች · 20–500 ብር',
+    promoHighlight2: '85% ለአሸናፊው',
+    promoHighlight3: 'አውቶ ወይም በእጅ ጨዋታ',
+    availableGames: 'ያሉ ጨዋታዎች',
+    viewAllRooms: 'ሁሉም ክፍሎች',
+    noRooms: 'በአሁኑ ጊዜ ክፍት ጨዋታ የለም።',
   },
 
   // Rooms
