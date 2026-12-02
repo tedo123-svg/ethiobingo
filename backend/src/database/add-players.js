@@ -21,7 +21,7 @@ async function addPlayers() {
 
     await client.query(`
       INSERT INTO wallets (user_id, available_balance, is_demo)
-      VALUES ($1, 5000, true)
+      VALUES ($1, 0, false)
       ON CONFLICT (user_id) DO NOTHING
     `, [p1Id]);
 
@@ -36,15 +36,15 @@ async function addPlayers() {
 
     await client.query(`
       INSERT INTO wallets (user_id, available_balance, is_demo)
-      VALUES ($1, 5000, true)
+      VALUES ($1, 0, false)
       ON CONFLICT (user_id) DO NOTHING
     `, [p2Id]);
 
     await client.query('COMMIT');
     console.log('✅ Players added successfully!');
     console.log('');
-    console.log('Player 1 → +251922000001 / Player@123456 / Balance: 5000 ETB');
-    console.log('Player 2 → +251922000002 / Player@123456 / Balance: 5000 ETB');
+    console.log('Player 1 → +251922000001 / Player@123456 / Balance: 0 ETB');
+    console.log('Player 2 → +251922000002 / Player@123456 / Balance: 0 ETB');
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('❌ Failed:', err.message);

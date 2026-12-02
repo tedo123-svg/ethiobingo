@@ -11,6 +11,7 @@ import { formatDistanceToNow } from 'date-fns';
 import useAuthStore from '../../store/authStore';
 import Navbar from '../../components/layout/Navbar';
 import Modal from '../../components/ui/Modal';
+import CopyButton from '../../components/ui/CopyButton';
 import api from '../../lib/api';
 import { getApiUrl } from '../../lib/config';
 import { PageLoader } from '../../components/ui/LoadingSpinner';
@@ -177,6 +178,21 @@ export default function AdminPage() {
       loadPlayers();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed');
+    } finally { setProcessing(false); }
+  };
+
+  const handleResetAllBalances = async () => {
+    setProcessing(true);
+    try {
+      const res = await api.post('/admin/players/reset-balances', {
+        reason: 'Demo balance reset to 0 for system launch',
+      });
+      toast.success(res.data?.message || 'All user balances reset to 0.00 ETB');
+      setConfirmModal(null);
+      loadPlayers();
+      loadDashboard();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to reset balances');
     } finally { setProcessing(false); }
   };
 
@@ -428,13 +444,23 @@ export default function AdminPage() {
         {/* ── PLAYERS ── */}
         {tab === 'Players' && (
           <div className="card">
-            <div className="flex flex-wrap gap-3 mb-5">
+            <div className="flex flex-wrap items-center gap-3 mb-5">
               <input
                 type="text" placeholder="Search by name, phone, or player ID…"
                 value={playerSearch}
                 onChange={e => { setPlayerSearch(e.target.value); setPlayerPage(1); }}
                 className="input-field flex-1 min-w-48 py-2"
               />
+              <button
+                type="button"
+                onClick={() => setConfirmModal({
+                  type: 'resetBalances',
+                  label: 'Reset ALL user balances to 0.00 ETB? This clears any previous demo balances across all accounts.',
+                })}
+                className="bg-red-900/40 hover:bg-red-900/70 border border-red-700/50 text-red-300 text-sm font-semibold px-4 py-2 rounded-xl transition-colors whitespace-nowrap"
+              >
+                Reset All Balances to 0
+              </button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -805,7 +831,10 @@ export default function AdminPage() {
                             <p className="text-xs text-gray-500">{a.agent_code} · {a.phone_number}</p>
                           </td>
                           <td className="table-cell hidden lg:table-cell text-sm text-gray-300">
-                            {a.payment_method} · {a.payment_account}
+                            <div className="flex items-center gap-2">
+                              <span>{a.payment_method}</span>
+                              <CopyButton value={a.payment_account || a.phone_number} />
+                            </div>
                           </td>
                           <td className="table-cell text-right">
                             <p className="text-green-400 font-bold text-sm">{depAmt.toFixed(2)} ETB</p>
@@ -890,6 +919,7 @@ export default function AdminPage() {
                 onClick={() => {
                   if (confirmModal.type === 'player') handlePlayerStatus(confirmModal.id, confirmModal.action);
                   if (confirmModal.type === 'withdrawal') handleWithdrawal(confirmModal.id, confirmModal.action);
+                  if (confirmModal.type === 'resetBalances') handleResetAllBalances();
                 }}
                 className="btn-primary flex-1">
                 {processing ? 'Processing…' : 'Confirm'}

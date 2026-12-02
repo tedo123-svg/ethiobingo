@@ -11,6 +11,7 @@ import { formatDistanceToNow } from 'date-fns';
 import useAuthStore from '../../store/authStore';
 import Navbar from '../../components/layout/Navbar';
 import Modal from '../../components/ui/Modal';
+import CopyButton from '../../components/ui/CopyButton';
 import api from '../../lib/api';
 import { getApiUrl } from '../../lib/config';
 import { PageLoader } from '../../components/ui/LoadingSpinner';
@@ -464,9 +465,12 @@ export default function WalletPage() {
                   <div className="w-8 h-8 bg-gold-gradient rounded-full flex items-center justify-center text-navy-950 font-bold text-xs flex-shrink-0">
                     {selectedAgent.agent_code}
                   </div>
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <p className="font-medium text-white text-sm">{selectedAgent.display_name}</p>
-                    <p className="text-xs text-gray-400">{selectedAgent.payment_method || 'TeleBirr'} · {selectedAgent.phone_number}</p>
+                    <div className="flex flex-wrap items-center gap-2 mt-1">
+                      <span className="text-xs text-gray-400">{selectedAgent.payment_method || 'TeleBirr'}</span>
+                      <CopyButton value={selectedAgent.payment_account || selectedAgent.phone_number} />
+                    </div>
                   </div>
                   {selectedAgent.is_online && <span className="w-2 h-2 bg-green-400 rounded-full" title="Online" />}
                   <button type="button" onClick={fetchRandomAgent} className="text-xs text-gold-400 hover:underline ml-1">
@@ -503,11 +507,17 @@ export default function WalletPage() {
             <div className="bg-navy-900 border border-gold-500/30 rounded-xl p-4">
               <h3 className="font-bold text-gold-400 mb-3">Payment Instructions</h3>
               <p className="text-sm text-gray-300 whitespace-pre-line">{selectedAgent.payment_instructions}</p>
-              <div className="mt-3 pt-3 border-t border-navy-700">
+              <div className="mt-3 pt-3 border-t border-navy-700 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-gray-400">
+                    {selectedAgent.payment_method || 'TeleBirr'} Number ({selectedAgent.display_name}):
+                  </span>
+                  <CopyButton value={selectedAgent.payment_account || selectedAgent.phone_number} />
+                </div>
                 <p className="text-xs text-gray-400">
                   Amount to send: <span className="text-gold-400 font-bold">{depositForm.amount} ETB</span>
                 </p>
-                <p className="text-xs text-gray-400 mt-1">
+                <p className="text-xs text-gray-400">
                   Include your Player ID: <span className="text-white font-bold">{user.player_id}</span>
                 </p>
               </div>
@@ -597,9 +607,12 @@ export default function WalletPage() {
                 <div className="w-8 h-8 bg-gold-gradient rounded-full flex items-center justify-center text-navy-950 font-bold text-xs flex-shrink-0">
                   {withdrawAgent.agent_code}
                 </div>
-                <div className="flex-1">
+                <div className="flex-1 min-w-0">
                   <p className="font-medium text-white text-sm">{withdrawAgent.display_name}</p>
-                  <p className="text-xs text-gray-400">{withdrawAgent.payment_method || 'TeleBirr'} · {withdrawAgent.phone_number}</p>
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                    <span className="text-xs text-gray-400">{withdrawAgent.payment_method || 'TeleBirr'}</span>
+                    <CopyButton value={withdrawAgent.payment_account || withdrawAgent.phone_number} />
+                  </div>
                 </div>
                 {withdrawAgent.is_online && <span className="w-2 h-2 bg-green-400 rounded-full" title="Online" />}
                 <button type="button" onClick={() => fetchWithdrawAgent(withdrawForm.amount)} className="text-xs text-gold-400 hover:underline ml-1">

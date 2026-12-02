@@ -96,4 +96,52 @@ async function creditWallet(client, { userId, amount, type, referenceId, referen
   return { transactionId: txRes.rows[0].id, balanceBefore, balanceAfter };
 }
 
-module.exports = { debitWallet, creditWallet };
+/**
+ * Reset all user wallet balances (available, locked, pending) to 0 inside a transaction.
+ */
+async function resetAllUserBalances(client, { actorId = null, reason = 'Demo balance reset to 0 for system launch' } = {}) {
+  const walletsRes = await client.query(
+    `SELECT id, user_id, available_balance, locked_balance, pending_deposit, is_demo
+     FROM wallets
+     WHERE available_balance <> 0 OR locked_balance <> 0 OR pending_deposit <> 0
+     FOR UPDATE`
+  );
+
+  for (const w of walletsRes.rows) {
+    const prevAvailable = parseFloat(w.available_balance || 0);
+    if (prevAvailable > 0) {
+      await client.query(
+        `INSERT INTO wallet_transactions
+          (idempotency_key, wallet_id, user_id, transaction_type, amount, balance_before, balance_after,
+           description, status, is_demo, metadata)
+         VALUES ($1,$2,$3,'adjustment',$4,$5,0,$6,'completed',$7,$8)`,
+        [
+          uuidv4(), w.id, w.user_id, prevAvailable, prevAvailable,
+          reason, !!w.is_demo,
+          JSON.stringify({ reset_by: actorId, reason }),
+        ]
+      );
+    }
+  }
+
+  await client.query(
+    `UPDATE wallets
+     SET available_balance = 0,
+         locked_balance = 0,
+         pending_deposit = 0,
+         is_demo = false,
+         updated_at = NOW()
+     WHERE available_balance <> 0 OR locked_balance <> 0 OR pending_deposit <> 0 OR is_demo = true`
+  );
+
+  if (actorId) {
+    await client.query(
+      "INSERT INTO audit_logs (user_id, action, entity_type, metadata) VALUES ($1, 'all_balances_reset', 'wallet', $2)",
+      [actorId, JSON.stringify({ reset_count: walletsRes.rows.length, reason })]
+    );
+  }
+
+  return { resetCount: walletsRes.rows.length };
+}
+
+module.exports = { debitWallet, creditWallet, resetAllUserBalances };

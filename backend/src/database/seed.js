@@ -69,7 +69,7 @@ async function seed() {
         player1Password, '1995-03-20']);
     await client.query(`
       INSERT INTO wallets (user_id, available_balance, is_demo)
-      VALUES ($1, 5000, true) ON CONFLICT (user_id) DO NOTHING
+      VALUES ($1, 0, false) ON CONFLICT (user_id) DO NOTHING
     `, [player1Id]);
 
     // Demo player 2
@@ -85,7 +85,7 @@ async function seed() {
         player2Password, '1998-07-14']);
     await client.query(`
       INSERT INTO wallets (user_id, available_balance, is_demo)
-      VALUES ($1, 5000, true) ON CONFLICT (user_id) DO NOTHING
+      VALUES ($1, 0, false) ON CONFLICT (user_id) DO NOTHING
     `, [player2Id]);
 
     // Bingo rooms
@@ -141,12 +141,12 @@ async function seed() {
     console.log('🔑 Player 1 credentials:');
     console.log('   Phone: +251922000001');
     console.log('   Password: Player@123456');
-    console.log('   Balance: 5000 ETB (demo)');
+    console.log('   Balance: 0 ETB');
     console.log('');
     console.log('🔑 Player 2 credentials:');
     console.log('   Phone: +251922000002');
     console.log('   Password: Player@123456');
-    console.log('   Balance: 5000 ETB (demo)');
+    console.log('   Balance: 0 ETB');
   } catch (error) {
     await client.query('ROLLBACK');
     console.error('❌ Seed failed:', error.message);

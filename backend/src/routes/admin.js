@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
 const { query, withTransaction } = require('../database/db');
 const { authenticate, isAdmin } = require('../middleware/auth');
+const { resetAllUserBalances } = require('../utils/walletService');
 
 const router = express.Router();
 
@@ -528,6 +529,25 @@ router.get('/reports/financial', authenticate, isAdmin, async (req, res, next) =
     `, [fromDate, toDate]);
 
     res.json({ success: true, data: result.rows });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/admin/players/reset-balances
+// Reset all users' wallet balances to 0 (e.g. clearing demo balances at launch)
+router.post('/players/reset-balances', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const reason = (req.body?.reason || '').trim() || `All balances reset to 0 by admin (${req.user.player_id})`;
+    const { resetCount } = await withTransaction((client) =>
+      resetAllUserBalances(client, { actorId: req.user.id, reason })
+    );
+
+    res.json({
+      success: true,
+      message: `Reset ${resetCount} user wallet balance(s) to 0.00 ETB`,
+      data: { reset_count: resetCount },
+    });
   } catch (error) {
     next(error);
   }
