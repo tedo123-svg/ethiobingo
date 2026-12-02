@@ -83,19 +83,25 @@ export default function WalletPage() {
 
   useEffect(() => { initialize(); }, []);
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      if (window.location.hash === '#deposit') setShowDeposit(true);
-      if (window.location.hash === '#withdraw') setShowWithdraw(true);
-    }
-  }, []);
+    const syncHashModals = () => {
+      if (typeof window === 'undefined') return;
+      if (window.location.hash === '#deposit') {
+        setShowDeposit(true);
+        if (user) fetchRandomAgent();
+      }
+      if (window.location.hash === '#withdraw') {
+        setShowWithdraw(true);
+        if (user) fetchWithdrawAgent();
+      }
+    };
+    syncHashModals();
+    window.addEventListener('hashchange', syncHashModals);
+    return () => window.removeEventListener('hashchange', syncHashModals);
+  }, [user]);
   useEffect(() => {
     if (isInitialized && !user) router.push('/login');
     if (isInitialized && user) {
       loadAll();
-      if (typeof window !== 'undefined') {
-        if (window.location.hash === '#deposit') fetchRandomAgent();
-        if (window.location.hash === '#withdraw') fetchWithdrawAgent();
-      }
     }
   }, [isInitialized, user]);
 
@@ -132,10 +138,14 @@ export default function WalletPage() {
         setSelectedAgent(agent);
         setDepositForm(f => ({ ...f, agent_id: agent.id }));
       } else {
-        toast.error('No active agents available');
+        setSelectedAgent(null);
+        setDepositForm(f => ({ ...f, agent_id: '' }));
+        toast.error(res.data.message || 'No active agents available');
       }
-    } catch {
-      toast.error('Could not assign an agent. Try again.');
+    } catch (err) {
+      setSelectedAgent(null);
+      setDepositForm(f => ({ ...f, agent_id: '' }));
+      toast.error(err.response?.data?.message || 'Could not assign an agent. Try again.');
     } finally {
       setLoadingAgent(false);
     }
@@ -151,10 +161,14 @@ export default function WalletPage() {
         setWithdrawAgent(agent);
         setWithdrawForm(f => ({ ...f, agent_id: agent.id }));
       } else {
-        toast.error('No active agents available');
+        setWithdrawAgent(null);
+        setWithdrawForm(f => ({ ...f, agent_id: '' }));
+        toast.error(res.data.message || 'No active agents available');
       }
-    } catch {
-      toast.error('Could not assign an agent. Try again.');
+    } catch (err) {
+      setWithdrawAgent(null);
+      setWithdrawForm(f => ({ ...f, agent_id: '' }));
+      toast.error(err.response?.data?.message || 'Could not assign an agent. Try again.');
     } finally {
       setLoadingWithdrawAgent(false);
     }
@@ -456,9 +470,12 @@ export default function WalletPage() {
                   </div>
                   <div className="flex-1">
                     <p className="font-medium text-white text-sm">{selectedAgent.display_name}</p>
-                    <p className="text-xs text-gray-400">{selectedAgent.payment_method} · {selectedAgent.phone_number}</p>
+                    <p className="text-xs text-gray-400">{selectedAgent.payment_method || 'TeleBirr'} · {selectedAgent.phone_number}</p>
                   </div>
                   {selectedAgent.is_online && <span className="w-2 h-2 bg-green-400 rounded-full" title="Online" />}
+                  <button type="button" onClick={fetchRandomAgent} className="text-xs text-gold-400 hover:underline ml-1">
+                    Change
+                  </button>
                 </div>
               ) : (
                 <div className="flex items-center justify-between p-3 rounded-xl border border-red-800/50 bg-red-950/30">
@@ -597,14 +614,17 @@ export default function WalletPage() {
                 </div>
                 <div className="flex-1">
                   <p className="font-medium text-white text-sm">{withdrawAgent.display_name}</p>
-                  <p className="text-xs text-gray-400">{withdrawAgent.payment_method} · {withdrawAgent.phone_number}</p>
+                  <p className="text-xs text-gray-400">{withdrawAgent.payment_method || 'TeleBirr'} · {withdrawAgent.phone_number}</p>
                 </div>
                 {withdrawAgent.is_online && <span className="w-2 h-2 bg-green-400 rounded-full" title="Online" />}
+                <button type="button" onClick={() => fetchWithdrawAgent(withdrawForm.amount)} className="text-xs text-gold-400 hover:underline ml-1">
+                  Change
+                </button>
               </div>
             ) : (
               <div className="flex items-center justify-between p-3 rounded-xl border border-red-800/50 bg-red-950/30">
                 <p className="text-red-400 text-sm">No agents available</p>
-                <button onClick={() => fetchWithdrawAgent()} className="text-xs text-gold-400 hover:underline">Retry</button>
+                <button type="button" onClick={() => fetchWithdrawAgent(withdrawForm.amount)} className="text-xs text-gold-400 hover:underline">Retry</button>
               </div>
             )}
           </div>
@@ -615,6 +635,7 @@ export default function WalletPage() {
               type="number" min="50" max="10000" placeholder="Minimum 50 ETB"
               value={withdrawForm.amount}
               onChange={(e) => setWithdrawForm({ ...withdrawForm, amount: e.target.value })}
+              onBlur={() => { if (parseFloat(withdrawForm.amount) > 0) fetchWithdrawAgent(withdrawForm.amount); }}
               className="input-field"
             />
           </div>

@@ -18,6 +18,7 @@ const adminRoutes = require('./routes/admin');
 const profileRoutes = require('./routes/profile');
 const errorHandler = require('./middleware/errorHandler');
 const initializeSocket = require('./game/socketHandler');
+const { query } = require('./database/db');
 
 const app = express();
 const server = http.createServer(app);
@@ -157,12 +158,23 @@ app.use((req, res) => {
 // Error handler
 app.use(errorHandler);
 
+// Ensure incremental schema columns exist on startup
+async function ensureSchema() {
+  try {
+    await query('ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS agent_id UUID REFERENCES agents(id)');
+    await query('CREATE INDEX IF NOT EXISTS idx_withdrawals_agent ON withdrawals(agent_id)');
+  } catch (err) {
+    console.warn('Startup schema check skipped:', err.message);
+  }
+}
+
 // =============================================
 // START SERVER
 // =============================================
 const PORT = process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 server.listen(PORT, HOST, () => {
+  ensureSchema();
   console.log('');
   console.log('  ╔══════════════════════════════════════════╗');
   console.log('  ║         HahuBingo BACKEND              ║');

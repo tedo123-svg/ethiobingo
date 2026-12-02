@@ -9,23 +9,27 @@ const router = express.Router();
  * Resolve an active agent for a withdrawal: either validate the requested agent_id
  * or pick an active online agent prioritizing those with enough net cash on hand.
  */
-async function resolveWithdrawalAgent(requestedAgentId, amount) {
+async function resolveWithdrawalAgent(requestedAgentId, amount, currentUserId = null) {
   if (requestedAgentId) {
     const agentRes = await query(
-      'SELECT id, user_id, display_name, agent_code, phone_number, is_active FROM agents WHERE id = $1',
+      `SELECT a.id, a.user_id, a.agent_code, a.display_name, a.phone_number,
+        a.payment_method, a.payment_account, a.is_online, a.is_active
+       FROM agents a
+       JOIN users u ON u.id = a.user_id
+       WHERE a.id = $1 AND a.is_active = true AND u.account_status = 'active'`,
       [requestedAgentId]
     );
-    if (agentRes.rows.length === 0 || !agentRes.rows[0].is_active) {
-      return null;
-    }
-    return agentRes.rows[0];
+    return agentRes.rows[0] || null;
   }
 
   const autoRes = await query(
-    `SELECT a.id, a.user_id, a.display_name, a.agent_code, a.phone_number
+    `SELECT a.id, a.user_id, a.agent_code, a.display_name, a.phone_number,
+      a.payment_method, a.payment_account, a.is_online
      FROM agents a
-     WHERE a.is_active = true
+     JOIN users u ON u.id = a.user_id
+     WHERE a.is_active = true AND u.account_status = 'active'
      ORDER BY
+       (a.user_id <> COALESCE($2::uuid, '00000000-0000-0000-0000-000000000000'::uuid)) DESC,
        ((COALESCE((SELECT SUM(d.amount) FROM deposits d WHERE d.agent_id = a.id AND d.status = 'approved'), 0)
          - COALESCE((SELECT SUM(w.amount) FROM withdrawals w WHERE w.agent_id = a.id AND w.status = 'completed'), 0)) >= $1) DESC,
        a.is_online DESC,
@@ -33,7 +37,7 @@ async function resolveWithdrawalAgent(requestedAgentId, amount) {
         - COALESCE((SELECT SUM(w.amount) FROM withdrawals w WHERE w.agent_id = a.id AND w.status = 'completed'), 0)) DESC,
        RANDOM()
      LIMIT 1`,
-    [amount || 0]
+    [Number.isFinite(Number(amount)) ? Number(amount) : 0, currentUserId || null]
   );
   return autoRes.rows[0] || null;
 }
@@ -45,7 +49,8 @@ router.get('/agents', authenticate, async (req, res, next) => {
       `SELECT a.id, a.agent_code, a.display_name, a.phone_number,
         a.payment_method, a.payment_account, a.is_online
        FROM agents a
-       WHERE a.is_active = true
+       JOIN users u ON u.id = a.user_id
+       WHERE a.is_active = true AND u.account_status = 'active'
        ORDER BY a.is_online DESC, a.display_name ASC`
     );
     res.json({ success: true, data: result.rows });
@@ -58,11 +63,12 @@ router.get('/agents', authenticate, async (req, res, next) => {
 router.get('/random-agent', authenticate, async (req, res, next) => {
   try {
     const requestedAmount = parseFloat(req.query.amount) || 0;
-    const agent = await resolveWithdrawalAgent(null, requestedAmount);
+    const agent = await resolveWithdrawalAgent(null, requestedAmount, req.user.id);
     if (!agent) {
       return res.status(404).json({ success: false, message: 'No active agents available' });
     }
-    res.json({ success: true, data: agent });
+    const { user_id, ...publicAgent } = agent;
+    res.json({ success: true, data: publicAgent });
   } catch (error) {
     next(error);
   }
@@ -102,7 +108,7 @@ router.post('/', authenticate, async (req, res, next) => {
       });
     }
 
-    const assignedAgent = await resolveWithdrawalAgent(agent_id, cleanAmount);
+    const assignedAgent = await resolveWithdrawalAgent(agent_id, cleanAmount, req.user.id);
     if (!assignedAgent) {
       return res.status(404).json({
         success: false,

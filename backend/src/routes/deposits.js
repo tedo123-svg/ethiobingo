@@ -43,7 +43,8 @@ router.get('/agents', authenticate, async (req, res, next) => {
       `SELECT a.id, a.agent_code, a.display_name, a.phone_number,
         a.payment_instructions, a.payment_method, a.payment_account, a.is_online
        FROM agents a
-       WHERE a.is_active = true
+       JOIN users u ON u.id = a.user_id
+       WHERE a.is_active = true AND u.account_status = 'active'
        ORDER BY a.is_online DESC, a.display_name ASC`
     );
     res.json({ success: true, data: result.rows });
@@ -59,9 +60,11 @@ router.get('/random-agent', authenticate, async (req, res, next) => {
       `SELECT a.id, a.agent_code, a.display_name, a.phone_number,
         a.payment_instructions, a.payment_method, a.payment_account, a.is_online
        FROM agents a
-       WHERE a.is_active = true
-       ORDER BY RANDOM()
-       LIMIT 1`
+       JOIN users u ON u.id = a.user_id
+       WHERE a.is_active = true AND u.account_status = 'active'
+       ORDER BY (a.user_id <> $1) DESC, a.is_online DESC, RANDOM()
+       LIMIT 1`,
+      [req.user.id]
     );
     if (result.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'No active agents available' });
@@ -107,8 +110,14 @@ router.post('/', authenticate, upload.single('receipt'), async (req, res, next) 
     }
 
     // Verify agent exists
-    const agentRes = await query('SELECT id, is_active FROM agents WHERE id = $1', [agent_id]);
-    if (agentRes.rows.length === 0 || !agentRes.rows[0].is_active) {
+    const agentRes = await query(
+      `SELECT a.id, a.is_active
+       FROM agents a
+       JOIN users u ON u.id = a.user_id
+       WHERE a.id = $1 AND a.is_active = true AND u.account_status = 'active'`,
+      [agent_id]
+    );
+    if (agentRes.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Agent not found or inactive' });
     }
 
