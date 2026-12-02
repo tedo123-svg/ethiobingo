@@ -151,7 +151,7 @@ router.post('/register', async (req, res, next) => {
         `INSERT INTO users (id, player_id, full_name, phone_number, email, password_hash,
           date_of_birth, is_age_verified, is_phone_verified, account_status, role)
          VALUES ($1, $2, $3, $4, $5, $6, '2000-01-01', true, true, 'active', 'player')`,
-        [userId, playerId, full_name.trim(), phone_number, email.toLowerCase(), passwordHash]
+        [userId, playerId, full_name.trim(), phone_number, email ? email.toLowerCase() : null, passwordHash]
       );
 
       // Create wallet
