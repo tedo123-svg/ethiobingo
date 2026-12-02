@@ -29,7 +29,7 @@ const authenticate = async (req, res, next) => {
       user = cached.user;
     } else {
       const result = await query(
-        'SELECT id, player_id, full_name, phone_number, email, role, account_status, self_excluded FROM users WHERE id = $1',
+        'SELECT id, player_id, full_name, phone_number, email, role, account_status, self_excluded, self_exclusion_until FROM users WHERE id = $1',
         [decoded.userId]
       );
 

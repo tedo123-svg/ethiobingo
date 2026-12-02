@@ -205,6 +205,11 @@ const en = {
     lastDraws: 'Last {count} Draws',
     noWinningTickets: 'No winning tickets yet.',
     adminNoBet: 'Administrators cannot place Keno bets.',
+    addQueue: '+ Add',
+    placeAll: 'Place All',
+    queued: 'Queued',
+    clearQueue: 'Clear',
+    keepNumbers: 'Keep numbers',
   },
 
   // Rooms

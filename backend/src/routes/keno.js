@@ -18,7 +18,7 @@ router.get('/state', authenticate, async (req, res, next) => {
   }
 });
 
-// POST /api/keno/bet — place a Keno ticket on the active betting round
+// POST /api/keno/bet — place a single Keno ticket on the active betting round
 router.post('/bet', authenticate, async (req, res, next) => {
   try {
     const kenoManager = req.app.get('kenoManager');
@@ -26,10 +26,35 @@ router.post('/bet', authenticate, async (req, res, next) => {
       return res.status(503).json({ success: false, message: 'Keno engine not ready' });
     }
     const { numbers, stake } = req.body;
-    const result = await kenoManager.placeBet(req.user.id, { numbers, stake });
+    const result = await kenoManager.placeBet(req.user.id, { numbers, stake, user: req.user });
     res.status(201).json({
       success: true,
       message: `Ticket placed on Round #${result.round.round_number}`,
+      data: result,
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
+    if (error.message?.startsWith('Insufficient balance') || error.message?.startsWith('Select between') || error.message?.includes('numbers')) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+    next(error);
+  }
+});
+
+// POST /api/keno/bet-batch — place multiple Keno tickets atomically in one transaction
+router.post('/bet-batch', authenticate, async (req, res, next) => {
+  try {
+    const kenoManager = req.app.get('kenoManager');
+    if (!kenoManager) {
+      return res.status(503).json({ success: false, message: 'Keno engine not ready' });
+    }
+    const { tickets } = req.body;
+    const result = await kenoManager.placeBetBatch(req.user.id, { tickets, user: req.user });
+    res.status(201).json({
+      success: true,
+      message: `${result.tickets.length} ticket(s) placed on Round #${result.round.round_number}`,
       data: result,
     });
   } catch (error) {

@@ -205,6 +205,11 @@ const am = {
     lastDraws: 'ያለፉት {count} ዙሮች',
     noWinningTickets: 'ገና አሸናፊ ትኬቶች የሉም።',
     adminNoBet: 'አስተዳዳሪዎች የኬኖ መደብ ማድረግ አይችሉም።',
+    addQueue: '+ ጨምር',
+    placeAll: 'ሁሉንም ይላኩ',
+    queued: 'በወረፋ ላይ',
+    clearQueue: 'አጽዳ',
+    keepNumbers: 'ቁጥሮችን አቆይ',
   },
 
   // Rooms

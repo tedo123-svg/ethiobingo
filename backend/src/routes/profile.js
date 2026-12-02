@@ -4,6 +4,9 @@ const { authenticate, invalidateUserCache } = require('../middleware/auth');
 
 const router = express.Router();
 
+const WINNERS_CACHE_TTL_MS = 45 * 1000;
+let topWinnersCache = { data: null, expiresAt: 0 };
+
 function maskPlayerId(playerId) {
   const s = String(playerId || 'PLAYER').trim();
   if (s.length <= 2) return `${s[0] || '*'}***`;
@@ -132,10 +135,15 @@ router.get('/dashboard', authenticate, async (req, res, next) => {
       };
     }
 
-    const [dailyWinners, monthlyWinners] = await Promise.all([
-      fetchTopWinners("INTERVAL '24 hours'"),
-      fetchTopWinners("INTERVAL '30 days'"),
-    ]);
+    let winners = topWinnersCache.data;
+    if (!winners || topWinnersCache.expiresAt <= Date.now()) {
+      const [dailyWinners, monthlyWinners] = await Promise.all([
+        fetchTopWinners("INTERVAL '24 hours'"),
+        fetchTopWinners("INTERVAL '30 days'"),
+      ]);
+      winners = { daily: dailyWinners, monthly: monthlyWinners };
+      topWinnersCache = { data: winners, expiresAt: Date.now() + WINNERS_CACHE_TTL_MS };
+    }
 
     res.json({
       success: true,
@@ -146,10 +154,7 @@ router.get('/dashboard', authenticate, async (req, res, next) => {
         recentTx: txRes.rows,
         rooms: roomsRes.rows,
         keno,
-        topWinners: {
-          daily: dailyWinners,
-          monthly: monthlyWinners,
-        },
+        topWinners: winners,
       },
     });
   } catch (error) {

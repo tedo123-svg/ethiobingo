@@ -336,6 +336,8 @@ export default function KenoPage() {
   const [limits, setLimits] = useState({ minStake: 10, maxStake: 5000, maxSpots: 10, drawCount: 20 });
 
   const [selectedNumbers, setSelectedNumbers] = useState([]);
+  const [queuedTickets, setQueuedTickets] = useState([]);
+  const [keepNumbers, setKeepNumbers] = useState(false);
   const [quickPickCount, setQuickPickCount] = useState(2);
   const [stake, setStake] = useState('20');
   const [placing, setPlacing] = useState(false);
@@ -404,10 +406,14 @@ export default function KenoPage() {
     const onState = (data) => applyState(data);
     const onRoundStats = (data) => {
       if (data.round) setCurrentRound(data.round);
-      if (data.latestTicket) {
+      const incoming = Array.isArray(data.latestTickets)
+        ? data.latestTickets
+        : (data.latestTicket ? [data.latestTicket] : []);
+      if (incoming.length > 0) {
+        const incomingIds = new Set(incoming.map((item) => item.id));
         setLiveTickets((prev) => [
-          data.latestTicket,
-          ...prev.filter((item) => item.id !== data.latestTicket.id),
+          ...incoming,
+          ...prev.filter((item) => !incomingIds.has(item.id)),
         ].slice(0, 25));
       }
     };
@@ -430,25 +436,36 @@ export default function KenoPage() {
       if (data.round) {
         setCurrentRound(data.round);
         if (data.round.drawn_numbers) setTargetNumbers(data.round.drawn_numbers);
-        setRecentRounds((prev) => [
-          {
-            id: data.round.id,
-            round_number: data.round.round_number,
-            drawn_numbers: data.round.drawn_numbers,
-            total_tickets: data.round.total_tickets,
-            total_staked: data.round.total_staked,
-            total_payout: data.round.total_payout,
-            completed_at: data.round.completed_at || new Date().toISOString(),
-          },
-          ...prev.filter((r) => r.id !== data.round.id),
-        ].slice(0, 5));
+        if (Array.isArray(data.recentRounds)) {
+          setRecentRounds(data.recentRounds);
+        } else {
+          setRecentRounds((prev) => [
+            {
+              id: data.round.id,
+              round_number: data.round.round_number,
+              drawn_numbers: data.round.drawn_numbers,
+              total_tickets: data.round.total_tickets,
+              total_staked: data.round.total_staked,
+              total_payout: data.round.total_payout,
+              completed_at: data.round.completed_at || new Date().toISOString(),
+            },
+            ...prev.filter((r) => r.id !== data.round.id),
+          ].slice(0, 5));
+        }
+      }
+      if (Array.isArray(data.leaders)) {
+        setLeaders(data.leaders);
       }
       if (Array.isArray(data.liveTickets)) {
         setLiveTickets(data.liveTickets);
       }
     };
     const onTicketsSettled = (data) => {
-      refreshBalance(true);
+      if (typeof data.balanceAfter === 'number') {
+        updateBalance(data.balanceAfter);
+      } else if (data.totalWon > 0) {
+        refreshBalance(true);
+      }
       if (data.totalWon > 0) {
         toast.success(`Keno Win! +${parseFloat(data.totalWon).toFixed(2)} ETB on Round #${data.roundNumber}`, { duration: 7000 });
       }
@@ -458,7 +475,6 @@ export default function KenoPage() {
           return prev.map((item) => settledMap.has(item.id) ? { ...item, ...settledMap.get(item.id), round_status: 'completed' } : item);
         });
       }
-      loadState();
     };
     const onNewRound = (data) => {
       setTargetNumbers([]);
@@ -547,6 +563,65 @@ export default function KenoPage() {
     setSelectedNumbers(pool.slice(0, count).sort((a, b) => a - b));
   }, [quickPickCount]);
 
+  const handleAddToQueue = () => {
+    if (selectedNumbers.length < 1) {
+      toast.error('Pick at least 1 number.');
+      return;
+    }
+    const numStake = parseFloat(stake);
+    if (!Number.isFinite(numStake) || numStake < limits.minStake || numStake > limits.maxStake) {
+      toast.error(`Stake must be between ${limits.minStake} and ${limits.maxStake} ETB.`);
+      return;
+    }
+    if (queuedTickets.length >= 20) {
+      toast.error('Maximum 20 tickets per batch.');
+      return;
+    }
+    setQueuedTickets((prev) => [
+      ...prev,
+      { id: `${Date.now()}-${Math.random()}`, numbers: [...selectedNumbers], stake: numStake },
+    ]);
+    if (!keepNumbers) setSelectedNumbers([]);
+  };
+
+  const handleRemoveFromQueue = (queueId) => {
+    setQueuedTickets((prev) => prev.filter((item) => item.id !== queueId));
+  };
+
+  const submitBatchTickets = async (ticketsToSend, clearQueueAfter) => {
+    setPlacing(true);
+    try {
+      const res = await api.post('/keno/bet-batch', {
+        tickets: ticketsToSend.map((item) => ({ numbers: item.numbers, stake: item.stake })),
+      });
+      if (res.data.success) {
+        const { tickets, round, balanceAfter } = res.data.data;
+        toast.success(`${tickets.length} ticket${tickets.length > 1 ? 's' : ''} placed on Round #${round.round_number}!`);
+        setCurrentRound(round);
+        if (clearQueueAfter) {
+          setQueuedTickets([]);
+        } else if (!keepNumbers) {
+          setSelectedNumbers([]);
+        }
+        const insertedIds = new Set(tickets.map((t) => t.id));
+        const decorated = tickets
+          .slice()
+          .reverse()
+          .map((t) => ({ ...t, round_number: round.round_number, round_status: round.status }));
+        setMyTickets((prev) => [...decorated, ...prev.filter((item) => !insertedIds.has(item.id))]);
+        if (typeof balanceAfter === 'number') {
+          updateBalance(balanceAfter);
+        } else {
+          refreshBalance(true);
+        }
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to place Keno ticket');
+    } finally {
+      setPlacing(false);
+    }
+  };
+
   const handlePlaceBet = async () => {
     if (isAdmin) {
       toast.error('Administrators cannot place Keno bets.');
@@ -570,32 +645,25 @@ export default function KenoPage() {
       return;
     }
 
-    setPlacing(true);
-    try {
-      const res = await api.post('/keno/bet', {
-        numbers: selectedNumbers,
-        stake: numStake,
-      });
-      if (res.data.success) {
-        const { ticket, round, balanceAfter } = res.data.data;
-        toast.success(`Ticket placed on Round #${round.round_number}!`);
-        setCurrentRound(round);
-        setSelectedNumbers([]);
-        setMyTickets((prev) => [
-          { ...ticket, round_number: round.round_number, round_status: round.status },
-          ...prev.filter((item) => item.id !== ticket.id),
-        ]);
-        if (typeof balanceAfter === 'number') {
-          updateBalance(balanceAfter);
-        } else {
-          refreshBalance(true);
-        }
-      }
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to place Keno ticket');
-    } finally {
-      setPlacing(false);
+    await submitBatchTickets([{ numbers: selectedNumbers, stake: numStake }], false);
+  };
+
+  const handlePlaceQueue = async () => {
+    if (isAdmin) {
+      toast.error('Administrators cannot place Keno bets.');
+      return;
     }
+    if (currentRound?.status !== 'betting') {
+      toast.error('Wait for the next betting round to open.');
+      return;
+    }
+    if (queuedTickets.length === 0) return;
+    const totalStake = queuedTickets.reduce((sum, item) => sum + item.stake, 0);
+    if (parseFloat(balance || 0) < totalStake) {
+      toast.error(`Insufficient balance. Need ${totalStake.toFixed(2)} ETB.`);
+      return;
+    }
+    await submitBatchTickets(queuedTickets, true);
   };
 
   if (!isInitialized || !user) return <PageLoader />;
@@ -794,18 +862,87 @@ export default function KenoPage() {
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    disabled={placing || isAdmin || currentRound?.status !== 'betting' || spots === 0}
-                    onClick={handlePlaceBet}
-                    className="w-full py-2.5 rounded-xl bg-[#49b675] hover:bg-[#3ca366] text-white font-black text-sm shadow-[0_4px_16px_rgba(73,182,117,0.35)] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    {currentRound?.status !== 'betting'
-                      ? t('keno.drawingInProgress')
-                      : placing
-                        ? t('keno.placingTicket')
-                        : `${t('keno.placeBet')} · ${numericStake.toFixed(0)} ${t('etb')}`}
-                  </button>
+                  <label className="flex items-center gap-2 text-[11px] text-gray-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={keepNumbers}
+                      onChange={(e) => setKeepNumbers(e.target.checked)}
+                      className="rounded border-[#2a3c40] bg-[#0e1618] accent-[#49b675]"
+                    />
+                    <span>{t('keno.keepNumbers')}</span>
+                  </label>
+
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={placing || isAdmin || currentRound?.status !== 'betting' || spots === 0}
+                      onClick={handlePlaceBet}
+                      className="flex-1 py-2.5 rounded-xl bg-[#49b675] hover:bg-[#3ca366] text-white font-black text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {currentRound?.status !== 'betting'
+                        ? t('keno.drawingInProgress')
+                        : placing
+                          ? t('keno.placingTicket')
+                          : `${t('keno.placeBet')} · ${numericStake.toFixed(0)} ${t('etb')}`}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isAdmin || spots === 0 || queuedTickets.length >= 20}
+                      onClick={handleAddToQueue}
+                      className="px-3 py-2.5 rounded-xl bg-[#213337] hover:bg-[#2a4247] text-[#6ee7a0] font-bold text-xs whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {t('keno.addQueue')}
+                    </button>
+                  </div>
+
+                  {queuedTickets.length > 0 && (
+                    <div className="bg-[#0e1618] border border-[#2a3c40] rounded-xl p-2.5 space-y-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-[#6ee7a0]">
+                          {t('keno.queued')} ({queuedTickets.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setQueuedTickets([])}
+                          className="text-gray-400 hover:text-red-400 font-semibold"
+                        >
+                          {t('keno.clearQueue')}
+                        </button>
+                      </div>
+                      <div className="space-y-1 max-h-28 overflow-y-auto pr-0.5">
+                        {queuedTickets.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 text-[11px] bg-[#162225] border border-[#243539] rounded-lg px-2 py-1"
+                          >
+                            <span className="text-gray-200 font-mono truncate">
+                              {item.numbers.join(', ')}
+                            </span>
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                              <span className="text-[#52c97e] font-bold">{item.stake}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveFromQueue(item.id)}
+                                className="text-gray-500 hover:text-red-400 font-bold"
+                                aria-label="Remove queued ticket"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={placing || isAdmin || currentRound?.status !== 'betting'}
+                        onClick={handlePlaceQueue}
+                        className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        {t('keno.placeAll')} ({queuedTickets.length}) ·{' '}
+                        {queuedTickets.reduce((s, item) => s + item.stake, 0).toFixed(0)} {t('etb')}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Sub-tabs: All | My Tickets | Paytable */}
