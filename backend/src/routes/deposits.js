@@ -374,7 +374,7 @@ router.patch('/:id/review', authenticate, isAgent, async (req, res, next) => {
         // Update agent stats
         if (effectiveAgentId) {
           await client.query(
-            'UPDATE agents SET total_processed = total_processed + $1, updated_at = NOW() WHERE id = $2',
+            'UPDATE agents SET total_processed = total_processed + $1, operational_balance = operational_balance + $1, updated_at = NOW() WHERE id = $2',
             [deposit.amount, effectiveAgentId]
           );
         }

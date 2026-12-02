@@ -210,7 +210,7 @@ const en = {
     teleBirrPhonePlaceholder: 'Your TeleBirr phone number (e.g. +2519...)',
     accountName: 'Account Name',
     accountNamePlaceholder: 'Name on the TeleBirr account',
-    withdrawNote: 'Withdrawals require admin approval and are processed within 24 hours.',
+    withdrawNote: 'Withdrawals are processed by your assigned TeleBirr agent.',
     requestWithdrawalBtn: 'Request Withdrawal',
     agentWarning: '⚠️ Agents cannot approve deposits without verified payment evidence.',
   },

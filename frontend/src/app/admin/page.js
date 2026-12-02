@@ -65,6 +65,7 @@ export default function AdminPage() {
   const [gPage, setGPage] = useState(1);
   const [gPagination, setGPagination] = useState({});
   const [agents, setAgents] = useState([]);
+  const [agentSummary, setAgentSummary] = useState(null);
   const [settings, setSettings] = useState([]);
 
   // Modal state
@@ -153,7 +154,10 @@ export default function AdminPage() {
   const loadAgents = async () => {
     try {
       const res = await api.get('/admin/agents');
-      if (res.data.success) setAgents(res.data.data);
+      if (res.data.success) {
+        setAgents(res.data.data);
+        if (res.data.summary) setAgentSummary(res.data.summary);
+      }
     } catch {}
   };
 
@@ -183,6 +187,7 @@ export default function AdminPage() {
       toast.success(`Withdrawal ${action}d`);
       setConfirmModal(null);
       loadWithdrawals();
+      loadDashboard();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed');
     } finally { setProcessing(false); }
@@ -362,6 +367,61 @@ export default function AdminPage() {
                 </table>
               </div>
             </div>
+
+            {/* Agent financials overview */}
+            <div className="card mt-6">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div>
+                  <h3 className="font-bold text-white">Agent Earnings &amp; Cash Flow</h3>
+                  <p className="text-xs text-gray-400">
+                    Deposits collected, withdrawals paid out, and net cash/revenue held by each agent (Platform Revenue: <span className="text-gold-400 font-bold">{parseFloat(s.total_platform_revenue || 0).toFixed(2)} ETB</span>)
+                  </p>
+                </div>
+                <button onClick={() => setTab('Agents')} className="text-xs text-gold-400 hover:underline whitespace-nowrap">
+                  Manage Agents →
+                </button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b border-navy-700">
+                      <th className="table-header text-left">Agent</th>
+                      <th className="table-header text-right">Deposited</th>
+                      <th className="table-header text-right">Withdrawn</th>
+                      <th className="table-header text-right">Net / On Hand</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(dashboard?.agentFinancials || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="table-cell text-center text-gray-500 py-6">No agents registered</td>
+                      </tr>
+                    ) : (
+                      (dashboard?.agentFinancials || []).map(a => {
+                        const netVal = parseFloat(a.net_revenue || 0);
+                        return (
+                          <tr key={a.id} className="table-row">
+                            <td className="table-cell">
+                              <p className="text-sm font-medium text-white">{a.display_name}</p>
+                              <p className="text-xs text-gray-500">{a.agent_code} · {a.phone_number}</p>
+                            </td>
+                            <td className="table-cell text-right font-bold text-green-400">
+                              {parseFloat(a.total_deposited || 0).toFixed(2)} ETB
+                            </td>
+                            <td className="table-cell text-right font-bold text-red-400">
+                              {parseFloat(a.total_withdrawn || 0).toFixed(2)} ETB
+                            </td>
+                            <td className={`table-cell text-right font-black ${netVal >= 0 ? 'text-gold-400' : 'text-orange-400'}`}>
+                              {netVal.toFixed(2)} ETB
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         )}
 
@@ -520,14 +580,19 @@ export default function AdminPage() {
         {/* ── WITHDRAWALS ── */}
         {tab === 'Withdrawals' && (
           <div className="card">
-            <div className="flex flex-wrap gap-3 mb-5">
-              {['pending', 'approved', 'completed', 'rejected', ''].map(f => (
-                <button key={f} onClick={() => { setWFilter(f); setWPage(1); }}
-                  className={`px-3 py-1.5 rounded-lg text-sm transition-all
-                    ${wFilter === f ? 'bg-gold-gradient text-navy-950 font-bold' : 'bg-navy-900 text-gray-400 hover:text-white'}`}>
-                  {f || 'All'}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+              <p className="text-sm text-gray-400">
+                Withdrawals are routed to assigned payment agents. Admins can monitor all payouts or intervene if needed.
+              </p>
+              <div className="flex gap-2 flex-wrap">
+                {['pending', 'approved', 'completed', 'rejected', ''].map(f => (
+                  <button key={f} onClick={() => { setWFilter(f); setWPage(1); }}
+                    className={`px-3 py-1.5 rounded-lg text-sm transition-all
+                      ${wFilter === f ? 'bg-gold-gradient text-navy-950 font-bold' : 'bg-navy-900 text-gray-400 hover:text-white'}`}>
+                    {f || 'All'}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -535,7 +600,7 @@ export default function AdminPage() {
                   <tr className="border-b border-navy-700">
                     <th className="table-header text-left">Player</th>
                     <th className="table-header text-right">Amount</th>
-                    <th className="table-header text-left hidden sm:table-cell">Account</th>
+                    <th className="table-header text-left hidden sm:table-cell">Account &amp; Agent</th>
                     <th className="table-header text-center">Status</th>
                     <th className="table-header text-center">Actions</th>
                   </tr>
@@ -551,6 +616,7 @@ export default function AdminPage() {
                           <p className="text-xs text-gray-500">Send to:</p>
                           <p className="text-white font-bold text-sm tracking-wide">{w.payment_account}</p>
                           {w.account_name && <p className="text-xs text-gray-400">{w.account_name}</p>}
+                          {w.agent_name && <p className="text-xs text-gold-400 mt-0.5">Agent: {w.agent_name}</p>}
                         </div>
                       </td>
                       <td className="table-cell text-right font-bold text-red-400">{parseFloat(w.amount).toFixed(2)} ETB</td>
@@ -558,7 +624,9 @@ export default function AdminPage() {
                         <p className="text-xs text-gray-500 mb-0.5">Send to:</p>
                         <p className="text-white font-bold tracking-wide">{w.payment_account}</p>
                         {w.account_name && <p className="text-xs text-gray-400">{w.account_name}</p>}
-                        <p className="text-xs text-gray-500">{w.payment_method}</p>
+                        <p className="text-xs text-gray-500">
+                          {w.payment_method} · <span className="text-gold-400">Agent: {w.agent_name || 'Unassigned'}</span>
+                        </p>
                       </td>
                       <td className="table-cell text-center"><StatusBadge status={w.status} /></td>
                       <td className="table-cell text-center">
@@ -657,67 +725,127 @@ export default function AdminPage() {
 
         {/* ── AGENTS ── */}
         {tab === 'Agents' && (
-          <div className="card">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-              <div>
-                <h2 className="font-bold text-white">Payment Agents</h2>
-                <p className="text-xs text-gray-400">Manage TeleBirr payment agents who review player deposits</p>
+          <div className="space-y-6">
+            {/* Agent & Revenue Summary Cards */}
+            {(() => {
+              const totalDeposited = agentSummary?.total_deposited ?? agents.reduce((sum, a) => sum + parseFloat(a.total_deposited || 0), 0);
+              const totalWithdrawn = agentSummary?.total_withdrawn ?? agents.reduce((sum, a) => sum + parseFloat(a.total_withdrawn || 0), 0);
+              const totalNet = agentSummary?.total_net_revenue ?? (totalDeposited - totalWithdrawn);
+              const platformRev = agentSummary?.total_platform_revenue ?? parseFloat(s?.total_platform_revenue || 0);
+              return (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  <StatCard
+                    label="Total Deposited"
+                    value={`${parseFloat(totalDeposited).toFixed(2)} ETB`}
+                    icon={<FaArrowDown />}
+                    color="text-green-400"
+                    sub="Collected by agents"
+                  />
+                  <StatCard
+                    label="Total Withdrawn"
+                    value={`${parseFloat(totalWithdrawn).toFixed(2)} ETB`}
+                    icon={<FaArrowUp />}
+                    color="text-red-400"
+                    sub="Paid out by agents"
+                  />
+                  <StatCard
+                    label="Agent Net (On Hand)"
+                    value={`${parseFloat(totalNet).toFixed(2)} ETB`}
+                    icon={<FaCoins />}
+                    color="text-gold-400"
+                    sub="Deposited − Withdrawn"
+                  />
+                  <StatCard
+                    label="Platform Revenue"
+                    value={`${parseFloat(platformRev).toFixed(2)} ETB`}
+                    icon={<FaChartBar />}
+                    color="text-emerald-400"
+                    sub="Game commission revenue"
+                  />
+                </div>
+              );
+            })()}
+
+            <div className="card">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                <div>
+                  <h2 className="font-bold text-white">Payment Agents</h2>
+                  <p className="text-xs text-gray-400">Track deposits collected, withdrawals paid out, and net cash held by each TeleBirr agent</p>
+                </div>
+                <button
+                  onClick={() => setShowAddAgent(true)}
+                  className="btn-primary text-sm py-2 px-4 inline-flex items-center gap-2"
+                >
+                  <FaPlus size={12} /> Add Agent
+                </button>
               </div>
-              <button
-                onClick={() => setShowAddAgent(true)}
-                className="btn-primary text-sm py-2 px-4 inline-flex items-center gap-2"
-              >
-                <FaPlus size={12} /> Add Agent
-              </button>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b border-navy-700">
-                    <th className="table-header text-left">Agent</th>
-                    <th className="table-header text-left hidden sm:table-cell">Payment Method</th>
-                    <th className="table-header text-right hidden md:table-cell">Processed</th>
-                    <th className="table-header text-center">Online</th>
-                    <th className="table-header text-center">Status</th>
-                    <th className="table-header text-center">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {agents.map(a => (
-                    <tr key={a.id} className="table-row">
-                      <td className="table-cell">
-                        <p className="font-medium text-white text-sm">{a.display_name}</p>
-                        <p className="text-xs text-gray-500">{a.agent_code} · {a.phone_number}</p>
-                      </td>
-                      <td className="table-cell hidden sm:table-cell text-sm text-gray-300">
-                        {a.payment_method} · {a.payment_account}
-                      </td>
-                      <td className="table-cell text-right hidden md:table-cell text-green-400 font-bold">
-                        {parseFloat(a.total_processed || 0).toFixed(2)} ETB
-                      </td>
-                      <td className="table-cell text-center">
-                        <span className={`w-2.5 h-2.5 rounded-full inline-block ${a.is_online ? 'bg-green-400 animate-pulse' : 'bg-gray-600'}`} />
-                      </td>
-                      <td className="table-cell text-center">
-                        <StatusBadge status={a.is_active ? 'active' : 'suspended'} />
-                      </td>
-                      <td className="table-cell text-center">
-                        <button
-                          onClick={() => handleToggleAgentStatus(a)}
-                          disabled={processing}
-                          className={`text-xs px-2.5 py-1 rounded-lg transition-colors ${
-                            a.is_active
-                              ? 'bg-orange-900/40 text-orange-400 hover:bg-orange-900/70'
-                              : 'bg-green-900/40 text-green-400 hover:bg-green-900/70'
-                          }`}
-                        >
-                          {a.is_active ? 'Suspend' : 'Activate'}
-                        </button>
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b border-navy-700">
+                      <th className="table-header text-left">Agent</th>
+                      <th className="table-header text-left hidden lg:table-cell">Payment Method</th>
+                      <th className="table-header text-right">Deposited</th>
+                      <th className="table-header text-right">Withdrawn</th>
+                      <th className="table-header text-right">Net / On Hand</th>
+                      <th className="table-header text-center hidden sm:table-cell">Online</th>
+                      <th className="table-header text-center">Status</th>
+                      <th className="table-header text-center">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {agents.map(a => {
+                      const depAmt = parseFloat(a.total_deposited || 0);
+                      const witAmt = parseFloat(a.total_withdrawn || 0);
+                      const netAmt = parseFloat(a.net_revenue ?? (depAmt - witAmt));
+                      return (
+                        <tr key={a.id} className="table-row">
+                          <td className="table-cell">
+                            <p className="font-medium text-white text-sm">{a.display_name}</p>
+                            <p className="text-xs text-gray-500">{a.agent_code} · {a.phone_number}</p>
+                          </td>
+                          <td className="table-cell hidden lg:table-cell text-sm text-gray-300">
+                            {a.payment_method} · {a.payment_account}
+                          </td>
+                          <td className="table-cell text-right">
+                            <p className="text-green-400 font-bold text-sm">{depAmt.toFixed(2)} ETB</p>
+                            <p className="text-xs text-gray-500">{a.approved_deposits || 0} approved</p>
+                          </td>
+                          <td className="table-cell text-right">
+                            <p className="text-red-400 font-bold text-sm">{witAmt.toFixed(2)} ETB</p>
+                            <p className="text-xs text-gray-500">{a.completed_withdrawals || 0} paid</p>
+                          </td>
+                          <td className="table-cell text-right">
+                            <p className={`font-black text-sm ${netAmt >= 0 ? 'text-gold-400' : 'text-orange-400'}`}>
+                              {netAmt.toFixed(2)} ETB
+                            </p>
+                            <p className="text-xs text-gray-500">in hand</p>
+                          </td>
+                          <td className="table-cell text-center hidden sm:table-cell">
+                            <span className={`w-2.5 h-2.5 rounded-full inline-block ${a.is_online ? 'bg-green-400 animate-pulse' : 'bg-gray-600'}`} />
+                          </td>
+                          <td className="table-cell text-center">
+                            <StatusBadge status={a.is_active ? 'active' : 'suspended'} />
+                          </td>
+                          <td className="table-cell text-center">
+                            <button
+                              onClick={() => handleToggleAgentStatus(a)}
+                              disabled={processing}
+                              className={`text-xs px-2.5 py-1 rounded-lg transition-colors ${
+                                a.is_active
+                                  ? 'bg-orange-900/40 text-orange-400 hover:bg-orange-900/70'
+                                  : 'bg-green-900/40 text-green-400 hover:bg-green-900/70'
+                              }`}
+                            >
+                              {a.is_active ? 'Suspend' : 'Activate'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}

@@ -208,7 +208,10 @@ CREATE TABLE IF NOT EXISTS withdrawals (
     updated_at TIMESTAMP DEFAULT NOW()
 );
 
+ALTER TABLE withdrawals ADD COLUMN IF NOT EXISTS agent_id UUID REFERENCES agents(id);
+
 CREATE INDEX IF NOT EXISTS idx_withdrawals_user ON withdrawals(user_id);
+CREATE INDEX IF NOT EXISTS idx_withdrawals_agent ON withdrawals(agent_id);
 CREATE INDEX IF NOT EXISTS idx_withdrawals_status ON withdrawals(status);
 
 -- =============================================

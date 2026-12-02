@@ -1,7 +1,10 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { FaCheck, FaTimes, FaShieldAlt, FaCoins, FaClock, FaFilePdf, FaExternalLinkAlt, FaImage } from 'react-icons/fa';
+import {
+  FaCheck, FaTimes, FaShieldAlt, FaCoins, FaClock,
+  FaFilePdf, FaExternalLinkAlt, FaImage, FaArrowDown, FaArrowUp
+} from 'react-icons/fa';
 import toast from 'react-hot-toast';
 import { formatDistanceToNow } from 'date-fns';
 import useAuthStore from '../../store/authStore';
@@ -15,13 +18,20 @@ export default function AgentPage() {
   const router = useRouter();
   const { user, isInitialized, initialize } = useAuthStore();
 
+  const [tab, setTab] = useState('deposits'); // 'deposits' | 'withdrawals'
   const [pending, setPending] = useState([]);
+  const [pendingWithdrawals, setPendingWithdrawals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [reviewModal, setReviewModal] = useState(null); // deposit object
   const [action, setAction] = useState('approve');
   const [rejectionReason, setRejectionReason] = useState('');
+  const [withdrawModal, setWithdrawModal] = useState(null); // withdrawal object
+  const [withdrawAction, setWithdrawAction] = useState('complete'); // 'complete' | 'approve' | 'reject'
+  const [txReference, setTxReference] = useState('');
+  const [withdrawRejectionReason, setWithdrawRejectionReason] = useState('');
   const [processing, setProcessing] = useState(false);
   const [stats, setStats] = useState(null);
+  const [withdrawStats, setWithdrawStats] = useState(null);
   const API_URL = getApiUrl();
 
   useEffect(() => { initialize(); }, []);
@@ -37,14 +47,18 @@ export default function AgentPage() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [pendingRes, statsRes] = await Promise.all([
+      const [pendingRes, statsRes, wPendingRes, wStatsRes] = await Promise.all([
         api.get('/deposits/agent/pending'),
         api.get('/deposits/agent/stats'),
+        api.get('/withdrawals/agent/pending'),
+        api.get('/withdrawals/agent/stats'),
       ]);
       if (pendingRes.data.success) setPending(pendingRes.data.data);
       if (statsRes.data.success) setStats(statsRes.data.data);
+      if (wPendingRes.data.success) setPendingWithdrawals(wPendingRes.data.data);
+      if (wStatsRes.data.success) setWithdrawStats(wStatsRes.data.data);
     } catch (err) {
-      toast.error('Failed to load deposit requests');
+      toast.error('Failed to load agent requests');
     } finally {
       setLoading(false);
     }
@@ -74,6 +88,37 @@ export default function AgentPage() {
     }
   };
 
+  const handleWithdrawalProcess = async () => {
+    if (!withdrawModal) return;
+    if (withdrawAction === 'reject' && !withdrawRejectionReason.trim()) {
+      toast.error('Please provide a rejection reason'); return;
+    }
+    setProcessing(true);
+    try {
+      const res = await api.patch(`/withdrawals/${withdrawModal.id}/process`, {
+        action: withdrawAction,
+        transaction_reference: txReference.trim() || undefined,
+        rejection_reason: withdrawRejectionReason.trim() || undefined,
+      });
+      if (res.data.success) {
+        const msgMap = {
+          complete: '✅ Withdrawal paid out & completed!',
+          approve: '⏳ Withdrawal marked as approved',
+          reject: '❌ Withdrawal rejected & funds returned to player',
+        };
+        toast.success(msgMap[withdrawAction] || 'Withdrawal updated');
+        setWithdrawModal(null);
+        setTxReference('');
+        setWithdrawRejectionReason('');
+        loadAll();
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to process withdrawal');
+    } finally {
+      setProcessing(false);
+    }
+  };
+
   if (!isInitialized || !user) return <PageLoader />;
   if (loading) return <><Navbar /><PageLoader /></>;
 
@@ -89,7 +134,7 @@ export default function AgentPage() {
           </div>
           <div>
             <h1 className="text-3xl font-black text-white">Agent Panel</h1>
-            <p className="text-gray-500 text-sm">Review and approve player deposit requests</p>
+            <p className="text-gray-500 text-sm">Review player deposits and process withdrawal payouts</p>
           </div>
         </div>
 
@@ -97,33 +142,75 @@ export default function AgentPage() {
         <div className="bg-amber-950/40 border border-amber-700/50 rounded-2xl p-4 mb-8">
           <p className="text-amber-300 text-sm font-medium">⚠️ Agent Responsibility</p>
           <p className="text-amber-400/80 text-xs mt-1">
-            Only approve a deposit after you have personally verified that the player's payment was received in your account.
-            Approving without evidence is a policy violation. You are fully responsible for each approval.
+            Only approve a deposit after confirming payment in your TeleBirr account, and only mark a withdrawal complete
+            after sending the payout from your balance to the player&apos;s TeleBirr account.
           </p>
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-3 gap-4 mb-8">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           <div className="card-gold text-center">
             <FaClock className="text-yellow-400 mx-auto mb-2" size={20} />
-            <p className="text-2xl font-black text-white">{pending.length}</p>
-            <p className="text-sm text-gray-400">Pending Review</p>
+            <p className="text-2xl font-black text-white">{pending.length + pendingWithdrawals.length}</p>
+            <p className="text-sm text-gray-400">Pending Requests</p>
+            <p className="text-xs text-gray-500 mt-0.5">{pending.length} dep · {pendingWithdrawals.length} wit</p>
           </div>
           <div className="card-gold text-center">
-            <FaCheck className="text-green-400 mx-auto mb-2" size={20} />
-            <p className="text-2xl font-black text-white">{stats ? stats.approved_today : '—'}</p>
-            <p className="text-sm text-gray-400">Approved Today</p>
+            <FaArrowDown className="text-green-400 mx-auto mb-2" size={20} />
+            <p className="text-2xl font-black text-green-400">
+              {withdrawStats ? `${parseFloat(withdrawStats.total_deposited || 0).toFixed(0)} ETB` : (stats ? `${parseFloat(stats.total_processed || 0).toFixed(0)} ETB` : '—')}
+            </p>
+            <p className="text-sm text-gray-400">Total Deposited</p>
+            <p className="text-xs text-gray-500 mt-0.5">{stats ? `${stats.approved_today} approved today` : '—'}</p>
+          </div>
+          <div className="card-gold text-center">
+            <FaArrowUp className="text-red-400 mx-auto mb-2" size={20} />
+            <p className="text-2xl font-black text-red-400">
+              {withdrawStats ? `${parseFloat(withdrawStats.total_withdrawn || 0).toFixed(0)} ETB` : '—'}
+            </p>
+            <p className="text-sm text-gray-400">Total Withdrawn</p>
+            <p className="text-xs text-gray-500 mt-0.5">{withdrawStats ? `${withdrawStats.completed_today} paid today` : '—'}</p>
           </div>
           <div className="card-gold text-center">
             <FaCoins className="text-gold-400 mx-auto mb-2" size={20} />
-            <p className="text-2xl font-black text-white">
-              {stats ? `${parseFloat(stats.total_processed || 0).toFixed(0)} ETB` : '—'}
+            <p className="text-2xl font-black text-gold-400">
+              {withdrawStats ? `${parseFloat(withdrawStats.net_balance || 0).toFixed(0)} ETB` : '—'}
             </p>
-            <p className="text-sm text-gray-400">Total Processed</p>
+            <p className="text-sm text-gray-400">Cash on Hand (Net)</p>
+            <p className="text-xs text-gray-500 mt-0.5">Deposited − Withdrawn</p>
           </div>
         </div>
 
+        {/* Tabs */}
+        <div className="flex gap-2 mb-6 bg-navy-900 p-1 rounded-2xl w-fit">
+          <button
+            onClick={() => setTab('deposits')}
+            className={`px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2
+              ${tab === 'deposits' ? 'bg-gold-gradient text-navy-950 font-bold' : 'text-gray-400 hover:text-white'}`}
+          >
+            Pending Deposits
+            {pending.length > 0 && (
+              <span className={`text-xs px-2 py-0.5 rounded-full ${tab === 'deposits' ? 'bg-navy-950/20 text-navy-950' : 'bg-yellow-900/50 text-yellow-400'}`}>
+                {pending.length}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => setTab('withdrawals')}
+            className={`px-4 py-2 rounded-xl text-sm font-medium transition-all flex items-center gap-2
+              ${tab === 'withdrawals' ? 'bg-gold-gradient text-navy-950 font-bold' : 'text-gray-400 hover:text-white'}`}
+          >
+            Pending Withdrawals
+            {pendingWithdrawals.length > 0 && (
+              <span className={`text-xs px-2 py-0.5 rounded-full ${tab === 'withdrawals' ? 'bg-navy-950/20 text-navy-950' : 'bg-orange-900/50 text-orange-400'}`}>
+                {pendingWithdrawals.length}
+              </span>
+            )}
+          </button>
+        </div>
+
         {/* Pending deposits */}
+        {tab === 'deposits' && (
         <div className="card">
           <h2 className="text-lg font-bold text-white mb-5">
             Pending Deposit Requests
@@ -209,6 +296,73 @@ export default function AgentPage() {
             </div>
           )}
         </div>
+        )}
+
+        {/* Pending withdrawals */}
+        {tab === 'withdrawals' && (
+          <div className="card">
+            <h2 className="text-lg font-bold text-white mb-5">
+              Pending Withdrawal Requests
+              {pendingWithdrawals.length > 0 && (
+                <span className="ml-2 bg-orange-900/50 text-orange-400 text-xs px-2 py-0.5 rounded-full">
+                  {pendingWithdrawals.length}
+                </span>
+              )}
+            </h2>
+
+            {pendingWithdrawals.length === 0 ? (
+              <div className="text-center py-16">
+                <FaCheck className="text-green-700 mx-auto mb-3" size={40} />
+                <p className="text-gray-500 font-medium">No pending withdrawals</p>
+                <p className="text-gray-600 text-sm mt-1">All withdrawal payouts are caught up.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {pendingWithdrawals.map((w) => (
+                  <div key={w.id}
+                    className="bg-navy-900 border border-navy-700 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
+                        <p className="font-bold text-white">{w.player_name}</p>
+                        <span className="text-xs text-gray-500 font-mono bg-navy-800 px-2 py-0.5 rounded">
+                          {w.player_id}
+                        </span>
+                        <span className={`status-badge status-${w.status}`}>{w.status}</span>
+                      </div>
+                      <p className="text-sm text-gold-400 font-medium">
+                        Send to {w.payment_method}: <span className="text-white font-bold">{w.payment_account}</span>
+                        {w.account_name && <span className="text-gray-400 font-normal"> ({w.account_name})</span>}
+                      </p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        Player phone: {w.player_phone} · Requested {formatDistanceToNow(new Date(w.created_at), { addSuffix: true })}
+                      </p>
+                    </div>
+
+                    <div className="text-right">
+                      <p className="text-2xl font-black text-red-400">{parseFloat(w.amount).toFixed(2)}</p>
+                      <p className="text-xs text-gray-500">ETB · Payout</p>
+                    </div>
+
+                    <div className="flex gap-2 w-full sm:w-auto">
+                      <button
+                        onClick={() => { setWithdrawModal(w); setWithdrawAction('complete'); setTxReference(''); }}
+                        className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-green-900/40 text-green-400
+                                   border border-green-700/50 px-4 py-2 rounded-xl hover:bg-green-900/70 transition-colors text-sm font-medium">
+                        <FaCheck size={12} /> Pay &amp; Complete
+                      </button>
+                      <button
+                        onClick={() => { setWithdrawModal(w); setWithdrawAction('reject'); setWithdrawRejectionReason(''); }}
+                        className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-red-900/40 text-red-400
+                                   border border-red-700/50 px-4 py-2 rounded-xl hover:bg-red-900/70 transition-colors text-sm font-medium">
+                        <FaTimes size={12} /> Reject
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </main>
 
       {/* Review modal */}
@@ -340,6 +494,128 @@ export default function AgentPage() {
                 className={`flex-1 font-bold py-3 px-6 rounded-xl transition-all disabled:opacity-50
                   ${action === 'approve' ? 'bg-green-600 hover:bg-green-500 text-white' : 'bg-red-600 hover:bg-red-500 text-white'}`}>
                 {processing ? 'Processing…' : action === 'approve' ? 'Confirm Approval' : 'Confirm Rejection'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Withdrawal process modal */}
+      <Modal
+        isOpen={!!withdrawModal}
+        onClose={() => { setWithdrawModal(null); setTxReference(''); setWithdrawRejectionReason(''); }}
+        title="Process Withdrawal Request"
+        maxWidth="max-w-xl"
+      >
+        {withdrawModal && (
+          <div className="space-y-5">
+            <div className="bg-navy-900 rounded-xl p-4 space-y-2">
+              <div className="flex justify-between">
+                <span className="text-gray-400 text-sm">Player</span>
+                <span className="text-white font-medium text-sm">{withdrawModal.player_name}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400 text-sm">Player ID</span>
+                <span className="text-white font-mono text-sm">{withdrawModal.player_id}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400 text-sm">Amount to Send</span>
+                <span className="text-red-400 font-black text-lg">{parseFloat(withdrawModal.amount).toFixed(2)} ETB</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400 text-sm">Send To ({withdrawModal.payment_method})</span>
+                <span className="text-gold-400 font-bold text-sm">{withdrawModal.payment_account}</span>
+              </div>
+              {withdrawModal.account_name && (
+                <div className="flex justify-between">
+                  <span className="text-gray-400 text-sm">Account Name</span>
+                  <span className="text-white text-sm">{withdrawModal.account_name}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                onClick={() => setWithdrawAction('complete')}
+                className={`flex-1 py-3 rounded-xl font-bold text-sm transition-all
+                  ${withdrawAction === 'complete' ? 'bg-green-600 text-white' : 'bg-navy-900 text-gray-400 border border-navy-700'}`}>
+                ✅ Pay &amp; Complete
+              </button>
+              {withdrawModal.status === 'pending' && (
+                <button
+                  onClick={() => setWithdrawAction('approve')}
+                  className={`flex-1 py-3 rounded-xl font-bold text-sm transition-all
+                    ${withdrawAction === 'approve' ? 'bg-blue-600 text-white' : 'bg-navy-900 text-gray-400 border border-navy-700'}`}>
+                  ⏳ Approve
+                </button>
+              )}
+              <button
+                onClick={() => setWithdrawAction('reject')}
+                className={`flex-1 py-3 rounded-xl font-bold text-sm transition-all
+                  ${withdrawAction === 'reject' ? 'bg-red-600 text-white' : 'bg-navy-900 text-gray-400 border border-navy-700'}`}>
+                ❌ Reject
+              </button>
+            </div>
+
+            {withdrawAction === 'complete' && (
+              <div className="space-y-4">
+                <div>
+                  <label className="label">TeleBirr Transaction Reference (optional)</label>
+                  <input
+                    type="text"
+                    placeholder="Enter TeleBirr transfer reference after sending"
+                    value={txReference}
+                    onChange={e => setTxReference(e.target.value)}
+                    className="input-field"
+                  />
+                </div>
+                <div className="bg-green-950/30 border border-green-800/50 rounded-xl p-3">
+                  <p className="text-green-300 text-sm">
+                    Confirm that you have sent <strong>{parseFloat(withdrawModal.amount).toFixed(2)} ETB</strong> via{' '}
+                    {withdrawModal.payment_method} to <strong>{withdrawModal.payment_account}</strong>.
+                    This will settle the player&apos;s locked funds and deduct from your cash on hand.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {withdrawAction === 'approve' && (
+              <div className="bg-blue-950/30 border border-blue-800/50 rounded-xl p-3">
+                <p className="text-blue-300 text-sm">
+                  Mark this withdrawal as approved while you send the TeleBirr payout. Click &quot;Pay &amp; Complete&quot; once sent.
+                </p>
+              </div>
+            )}
+
+            {withdrawAction === 'reject' && (
+              <div>
+                <label className="label">Rejection Reason <span className="text-red-400">*</span></label>
+                <textarea
+                  rows={3}
+                  placeholder="e.g. Invalid TeleBirr account, name mismatch…"
+                  value={withdrawRejectionReason}
+                  onChange={e => setWithdrawRejectionReason(e.target.value)}
+                  className="input-field resize-none"
+                />
+              </div>
+            )}
+
+            <div className="flex gap-3">
+              <button
+                onClick={() => { setWithdrawModal(null); setTxReference(''); setWithdrawRejectionReason(''); }}
+                className="btn-secondary flex-1">
+                Cancel
+              </button>
+              <button
+                onClick={handleWithdrawalProcess}
+                disabled={processing}
+                className={`flex-1 font-bold py-3 px-6 rounded-xl transition-all disabled:opacity-50
+                  ${withdrawAction === 'complete' ? 'bg-green-600 hover:bg-green-500 text-white' :
+                    withdrawAction === 'approve' ? 'bg-blue-600 hover:bg-blue-500 text-white' :
+                    'bg-red-600 hover:bg-red-500 text-white'}`}>
+                {processing ? 'Processing…' :
+                  withdrawAction === 'complete' ? 'Confirm Payout' :
+                  withdrawAction === 'approve' ? 'Confirm Approval' : 'Confirm Rejection'}
               </button>
             </div>
           </div>

@@ -76,7 +76,9 @@ export default function WalletPage() {
 
   // Withdraw modal state
   const [showWithdraw, setShowWithdraw] = useState(false);
-  const [withdrawForm, setWithdrawForm] = useState({ amount: '', payment_method: 'TeleBirr', payment_account: '', account_name: '' });
+  const [withdrawForm, setWithdrawForm] = useState({ agent_id: '', amount: '', payment_method: 'TeleBirr', payment_account: '', account_name: '' });
+  const [withdrawAgent, setWithdrawAgent] = useState(null);
+  const [loadingWithdrawAgent, setLoadingWithdrawAgent] = useState(false);
   const [submittingWithdraw, setSubmittingWithdraw] = useState(false);
 
   useEffect(() => { initialize(); }, []);
@@ -88,7 +90,13 @@ export default function WalletPage() {
   }, []);
   useEffect(() => {
     if (isInitialized && !user) router.push('/login');
-    if (isInitialized && user) loadAll();
+    if (isInitialized && user) {
+      loadAll();
+      if (typeof window !== 'undefined') {
+        if (window.location.hash === '#deposit') fetchRandomAgent();
+        if (window.location.hash === '#withdraw') fetchWithdrawAgent();
+      }
+    }
   }, [isInitialized, user]);
 
   useEffect(() => {
@@ -130,6 +138,25 @@ export default function WalletPage() {
       toast.error('Could not assign an agent. Try again.');
     } finally {
       setLoadingAgent(false);
+    }
+  };
+
+  const fetchWithdrawAgent = async (amountValue = '') => {
+    setLoadingWithdrawAgent(true);
+    try {
+      const queryStr = amountValue ? `?amount=${encodeURIComponent(amountValue)}` : '';
+      const res = await api.get(`/withdrawals/random-agent${queryStr}`);
+      if (res.data.success) {
+        const agent = res.data.data;
+        setWithdrawAgent(agent);
+        setWithdrawForm(f => ({ ...f, agent_id: agent.id }));
+      } else {
+        toast.error('No active agents available');
+      }
+    } catch {
+      toast.error('Could not assign an agent. Try again.');
+    } finally {
+      setLoadingWithdrawAgent(false);
     }
   };
 
@@ -216,9 +243,10 @@ export default function WalletPage() {
     try {
       const res = await api.post('/withdrawals', withdrawForm);
       if (res.data.success) {
-        toast.success('Withdrawal request submitted! Pending admin approval.');
+        toast.success('Withdrawal request submitted! Your assigned agent will process it shortly.');
         setShowWithdraw(false);
-        setWithdrawForm({ amount: '', payment_method: 'TeleBirr', payment_account: '', account_name: '' });
+        setWithdrawForm({ agent_id: '', amount: '', payment_method: 'TeleBirr', payment_account: '', account_name: '' });
+        setWithdrawAgent(null);
         loadAll();
       }
     } catch (err) {
@@ -262,7 +290,7 @@ export default function WalletPage() {
           <button onClick={() => { setShowDeposit(true); fetchRandomAgent(); }} className="btn-primary flex items-center gap-2">
             <FaArrowDown /> Deposit Funds
           </button>
-          <button onClick={() => setShowWithdraw(true)} className="btn-secondary flex items-center gap-2">
+          <button onClick={() => { setShowWithdraw(true); fetchWithdrawAgent(); }} className="btn-secondary flex items-center gap-2">
             <FaArrowUp /> Request Withdrawal
           </button>
         </div>
@@ -381,7 +409,10 @@ export default function WalletPage() {
                   <div key={w.id} className="flex items-center justify-between py-2 border-b border-navy-700 last:border-0">
                     <div>
                       <p className="text-sm font-medium text-white">{parseFloat(w.amount).toFixed(2)} ETB</p>
-                      <p className="text-xs text-gray-500">{w.payment_method}</p>
+                      <p className="text-xs text-gray-500">{w.payment_method} · {w.agent_name || 'Agent'}</p>
+                      {w.rejection_reason && w.status === 'rejected' && (
+                        <p className="text-xs text-red-400 mt-0.5">{w.rejection_reason}</p>
+                      )}
                     </div>
                     <span className={`status-badge status-${w.status}`}>{w.status}</span>
                   </div>
@@ -536,11 +567,46 @@ export default function WalletPage() {
       </Modal>
 
       {/* ===== WITHDRAW MODAL ===== */}
-      <Modal isOpen={showWithdraw} onClose={() => setShowWithdraw(false)} title="Request Withdrawal">
+      <Modal
+        isOpen={showWithdraw}
+        onClose={() => {
+          setShowWithdraw(false);
+          setWithdrawAgent(null);
+          setWithdrawForm({ agent_id: '', amount: '', payment_method: 'TeleBirr', payment_account: '', account_name: '' });
+        }}
+        title="Request Withdrawal"
+      >
         <div className="space-y-5">
           <div className="bg-navy-900 rounded-xl p-3">
             <p className="text-xs text-gray-400">Available Balance</p>
             <p className="text-2xl font-black text-gold-400">{parseFloat(balance || 0).toFixed(2)} ETB</p>
+          </div>
+
+          {/* Assigned agent card */}
+          <div>
+            <label className="label">Assigned Payout Agent</label>
+            {loadingWithdrawAgent ? (
+              <div className="flex items-center gap-3 p-3 rounded-xl border border-navy-600 bg-navy-900">
+                <div className="w-8 h-8 bg-navy-700 rounded-full animate-pulse" />
+                <p className="text-gray-500 text-sm">Assigning agent...</p>
+              </div>
+            ) : withdrawAgent ? (
+              <div className="flex items-center gap-3 p-3 rounded-xl border border-gold-500 bg-gold-500/10">
+                <div className="w-8 h-8 bg-gold-gradient rounded-full flex items-center justify-center text-navy-950 font-bold text-xs flex-shrink-0">
+                  {withdrawAgent.agent_code}
+                </div>
+                <div className="flex-1">
+                  <p className="font-medium text-white text-sm">{withdrawAgent.display_name}</p>
+                  <p className="text-xs text-gray-400">{withdrawAgent.payment_method} · {withdrawAgent.phone_number}</p>
+                </div>
+                {withdrawAgent.is_online && <span className="w-2 h-2 bg-green-400 rounded-full" title="Online" />}
+              </div>
+            ) : (
+              <div className="flex items-center justify-between p-3 rounded-xl border border-red-800/50 bg-red-950/30">
+                <p className="text-red-400 text-sm">No agents available</p>
+                <button onClick={() => fetchWithdrawAgent()} className="text-xs text-gold-400 hover:underline">Retry</button>
+              </div>
+            )}
           </div>
 
           <div>
@@ -585,10 +651,14 @@ export default function WalletPage() {
           </div>
 
           <p className="text-xs text-gray-500">
-            Withdrawals require admin approval and are processed within 24 hours.
+            Withdrawals are processed by your assigned TeleBirr agent.
           </p>
 
-          <button onClick={handleWithdrawSubmit} disabled={submittingWithdraw} className="btn-primary w-full">
+          <button
+            onClick={handleWithdrawSubmit}
+            disabled={submittingWithdraw || loadingWithdrawAgent || !withdrawForm.agent_id}
+            className="btn-primary w-full disabled:opacity-50"
+          >
             {submittingWithdraw ? 'Submitting...' : 'Request Withdrawal'}
           </button>
         </div>

@@ -6,6 +6,48 @@ const { authenticate, isAdmin } = require('../middleware/auth');
 
 const router = express.Router();
 
+/**
+ * Fetch per-agent deposit, withdrawal, and net cash/revenue totals.
+ */
+async function fetchAgentFinancials() {
+  const result = await query(`
+    SELECT a.id, a.agent_code, a.display_name, a.phone_number,
+      a.payment_method, a.payment_account, a.operational_balance,
+      a.total_processed, a.is_active, a.is_online, a.created_at,
+      u.full_name, u.player_id,
+      COALESCE(dep.approved_count, 0) as approved_deposits,
+      COALESCE(dep.total_deposited, 0) as total_deposited,
+      COALESCE(dep.total_deposited, 0) as total_approved_amount,
+      COALESCE(dep.pending_count, 0) as pending_deposits,
+      COALESCE(wit.completed_count, 0) as completed_withdrawals,
+      COALESCE(wit.total_withdrawn, 0) as total_withdrawn,
+      COALESCE(wit.pending_count, 0) as pending_withdrawals,
+      (COALESCE(dep.total_deposited, 0) - COALESCE(wit.total_withdrawn, 0)) as net_revenue
+    FROM agents a
+    JOIN users u ON u.id = a.user_id
+    LEFT JOIN (
+      SELECT agent_id,
+        COUNT(*) FILTER (WHERE status = 'approved') as approved_count,
+        COALESCE(SUM(amount) FILTER (WHERE status = 'approved'), 0) as total_deposited,
+        COUNT(*) FILTER (WHERE status IN ('pending', 'under_review')) as pending_count
+      FROM deposits
+      WHERE agent_id IS NOT NULL
+      GROUP BY agent_id
+    ) dep ON dep.agent_id = a.id
+    LEFT JOIN (
+      SELECT agent_id,
+        COUNT(*) FILTER (WHERE status = 'completed') as completed_count,
+        COALESCE(SUM(amount) FILTER (WHERE status = 'completed'), 0) as total_withdrawn,
+        COUNT(*) FILTER (WHERE status IN ('pending', 'approved', 'processing')) as pending_count
+      FROM withdrawals
+      WHERE agent_id IS NOT NULL
+      GROUP BY agent_id
+    ) wit ON wit.agent_id = a.id
+    ORDER BY a.created_at DESC
+  `);
+  return result.rows;
+}
+
 // GET /api/admin/dashboard — full platform stats
 router.get('/dashboard', authenticate, isAdmin, async (req, res, next) => {
   try {
@@ -37,8 +79,11 @@ router.get('/dashboard', authenticate, isAdmin, async (req, res, next) => {
     `);
 
     const recentWithdrawals = await query(`
-      SELECT w.id, w.amount, w.status, w.created_at, u.full_name, u.player_id
-      FROM withdrawals w JOIN users u ON u.id = w.user_id
+      SELECT w.id, w.amount, w.status, w.created_at, u.full_name, u.player_id,
+        a.display_name as agent_name
+      FROM withdrawals w
+      JOIN users u ON u.id = w.user_id
+      LEFT JOIN agents a ON a.id = w.agent_id
       ORDER BY w.created_at DESC LIMIT 10
     `);
 
@@ -52,6 +97,8 @@ router.get('/dashboard', authenticate, isAdmin, async (req, res, next) => {
       ORDER BY win.created_at DESC LIMIT 10
     `);
 
+    const agentFinancials = await fetchAgentFinancials();
+
     res.json({
       success: true,
       data: {
@@ -59,6 +106,7 @@ router.get('/dashboard', authenticate, isAdmin, async (req, res, next) => {
         recentDeposits: recentDeposits.rows,
         recentWithdrawals: recentWithdrawals.rows,
         recentWinners: recentWinners.rows,
+        agentFinancials,
       },
     });
   } catch (error) {
@@ -141,22 +189,27 @@ router.patch('/players/:id/status', authenticate, isAdmin, async (req, res, next
   }
 });
 
-// GET /api/admin/agents — list all agents
+// GET /api/admin/agents — list all agents with deposit, withdrawal, and revenue breakdown
 router.get('/agents', authenticate, isAdmin, async (req, res, next) => {
   try {
-    const result = await query(
-      `SELECT a.id, a.agent_code, a.display_name, a.phone_number,
-        a.payment_method, a.payment_account, a.operational_balance,
-        a.total_processed, a.is_active, a.is_online, a.created_at,
-        u.full_name, u.player_id,
-        (SELECT COUNT(*) FROM deposits WHERE agent_id = a.id AND status = 'approved') as approved_deposits,
-        (SELECT COALESCE(SUM(amount), 0) FROM deposits WHERE agent_id = a.id AND status = 'approved') as total_approved_amount
-       FROM agents a
-       JOIN users u ON u.id = a.user_id
-       ORDER BY a.created_at DESC`
-    );
+    const [agents, revRes] = await Promise.all([
+      fetchAgentFinancials(),
+      query("SELECT COALESCE(SUM(platform_commission), 0) as total_platform_revenue FROM game_sessions WHERE status = 'completed'"),
+    ]);
 
-    res.json({ success: true, data: result.rows });
+    const totalDeposited = agents.reduce((acc, a) => acc + parseFloat(a.total_deposited || 0), 0);
+    const totalWithdrawn = agents.reduce((acc, a) => acc + parseFloat(a.total_withdrawn || 0), 0);
+
+    res.json({
+      success: true,
+      data: agents,
+      summary: {
+        total_deposited: +totalDeposited.toFixed(2),
+        total_withdrawn: +totalWithdrawn.toFixed(2),
+        total_net_revenue: +(totalDeposited - totalWithdrawn).toFixed(2),
+        total_platform_revenue: parseFloat(revRes.rows[0]?.total_platform_revenue || 0),
+      },
+    });
   } catch (error) {
     next(error);
   }
