@@ -211,7 +211,7 @@ export default function DashboardPage() {
                   <span className="tier-badge badge-gold">KENO</span>
                   <span className="flex items-center gap-1 text-xs text-green-400 font-semibold">
                     <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
-                    LIVE 3-MIN ROUNDS
+                    LIVE 1-MIN ROUNDS
                   </span>
                   {kenoInfo?.currentRound && (
                     <span className="text-xs text-gray-400 flex items-center gap-1">

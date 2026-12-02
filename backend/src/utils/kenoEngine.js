@@ -5,7 +5,7 @@ const KENO_MAX_STAKE = 5000;
 const KENO_MAX_SPOTS = 10;
 const KENO_BOARD_MAX = 80;
 const KENO_DRAW_COUNT = 20;
-const KENO_ROUND_DURATION_SECONDS = 180; // 3 minutes
+const KENO_ROUND_DURATION_SECONDS = 60; // 1 minute
 
 /**
  * Multiplier paytable keyed by number of spots picked (1..10),

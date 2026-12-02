@@ -16,7 +16,7 @@ const DRAW_REVEAL_INTERVAL_MS = 600;
 const POST_DRAW_PAUSE_MS = 5000;
 
 /**
- * KenoManager: runs continuous scheduled 3-minute live Keno rounds (1-80, pick 1-10, draw 20).
+ * KenoManager: runs continuous scheduled 1-minute live Keno rounds (1-80, pick 1-10, draw 20).
  */
 class KenoManager {
   constructor(io) {

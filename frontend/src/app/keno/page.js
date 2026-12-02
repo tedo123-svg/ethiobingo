@@ -228,6 +228,7 @@ export default function KenoPage() {
         const { ticket, round } = res.data.data;
         toast.success(`Ticket placed on Round #${round.round_number}!`);
         setCurrentRound(round);
+        setSelectedNumbers([]);
         setMyTickets((prev) => [{ ...ticket, round_number: round.round_number, round_status: round.status }, ...prev]);
         refreshBalance(true);
       }
@@ -292,7 +293,7 @@ export default function KenoPage() {
                 Keno Round #{currentRound?.round_number || '—'}
               </h1>
               <p className="text-xs sm:text-sm text-gray-400 mt-0.5">
-                Pick 1–{limits.maxSpots} numbers · 20 balls drawn every 3 minutes · Stake {limits.minStake}–{limits.maxStake} ETB
+                Pick 1–{limits.maxSpots} numbers · 20 balls drawn every 1 minute · Stake {limits.minStake}–{limits.maxStake} ETB
               </p>
             </div>
 
