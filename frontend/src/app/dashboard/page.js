@@ -2,16 +2,78 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { FaCoins, FaArrowDown, FaTrophy, FaGamepad, FaHistory, FaUser, FaStar, FaArrowRight, FaTh, FaClock } from 'react-icons/fa';
-import { motion } from 'framer-motion';
+import {
+  FaCoins, FaArrowDown, FaTrophy, FaGamepad, FaHistory, FaUser,
+  FaChevronLeft, FaChevronRight, FaExternalLinkAlt, FaTh
+} from 'react-icons/fa';
+import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
+import { format, formatDistanceToNow } from 'date-fns';
 import useAuthStore from '../../store/authStore';
 import Navbar from '../../components/layout/Navbar';
-import RoomCard from '../../components/game/RoomCard';
+import GamesShowcase from '../../components/game/GamesShowcase';
 import api from '../../lib/api';
 import { PageLoader } from '../../components/ui/LoadingSpinner';
-import { formatDistanceToNow } from 'date-fns';
 import { useLanguage } from '../../lib/LanguageContext';
+
+const HERO_SLIDES = [
+  {
+    id: 'bingo',
+    eyebrow: 'NEW ERA OF',
+    brandPrefix: 'ETHIO',
+    brandAccent: 'BINGO',
+    subtitle: '85% PRIZE POOL · BRONZE, SILVER, GOLD & DIAMOND ROOMS',
+    detail: 'Pick your lucky card (1–80), watch live ball calls, and win instant ETB prizes.',
+    ctaLabel: 'Play Now',
+    href: '/rooms',
+    bgStyle: 'radial-gradient(circle at 48% 45%, rgba(234, 179, 8, 0.25), rgba(8, 15, 34, 0.97) 70%), #070e1d',
+    borderClass: 'border-amber-400/60',
+    accentColor: 'text-amber-400',
+    balls: [
+      { label: 'B7', bg: 'from-blue-400 to-blue-700', top: '14%', left: '52%' },
+      { label: 'N45', bg: 'from-emerald-400 to-emerald-700', top: '48%', left: '44%' },
+      { label: 'G58', bg: 'from-amber-300 to-amber-600', top: '24%', left: '61%' },
+      { label: 'O71', bg: 'from-rose-400 to-rose-700', top: '62%', left: '57%' },
+    ],
+  },
+  {
+    id: 'keno',
+    eyebrow: 'EXCLUSIVE FOR HAHUBINGO PLAYERS',
+    brandPrefix: 'FAST',
+    brandAccent: 'KENO',
+    subtitle: 'LIVE 1-MIN DRAWS · 2-SPOT 1 HIT RETURNS 1x · UP TO 10,000x',
+    detail: 'Pick 1–10 numbers from 1–80, watch 20 balls drop live one by one every minute.',
+    ctaLabel: 'Play Now',
+    href: '/keno',
+    bgStyle: 'radial-gradient(circle at 52% 45%, rgba(45, 168, 108, 0.36), rgba(10, 20, 22, 0.97) 70%), #091315',
+    borderClass: 'border-[#49b675]/60',
+    accentColor: 'text-[#52c97e]',
+    balls: [
+      { label: '80', bg: 'from-emerald-300 to-emerald-700', top: '26%', left: '52%' },
+      { label: '11', bg: 'from-slate-400 to-slate-800', top: '55%', left: '45%' },
+      { label: '29', bg: 'from-emerald-400 to-emerald-800', top: '16%', left: '61%' },
+      { label: '64', bg: 'from-slate-500 to-slate-900', top: '58%', left: '60%' },
+    ],
+  },
+  {
+    id: 'jackpot',
+    eyebrow: 'INSTANT TELEBIRR PAYOUTS',
+    brandPrefix: 'HAHU',
+    brandAccent: 'GAMES',
+    subtitle: 'ALL GAMES IN ONE PLACE · FAST DEPOSIT & AGENT WITHDRAWALS',
+    detail: 'Jump straight into FastKeno or any Bingo room and compete for daily top-winner spots.',
+    ctaLabel: 'All Games',
+    href: '/games',
+    bgStyle: 'radial-gradient(circle at 50% 45%, rgba(190, 24, 45, 0.34), rgba(16, 10, 20, 0.97) 72%), #110912',
+    borderClass: 'border-rose-500/50',
+    accentColor: 'text-rose-400',
+    balls: [
+      { label: '777', bg: 'from-amber-300 to-orange-600', top: '24%', left: '54%' },
+      { label: '10K', bg: 'from-rose-400 to-rose-700', top: '56%', left: '46%' },
+      { label: '85%', bg: 'from-yellow-300 to-amber-600', top: '50%', left: '61%' },
+    ],
+  },
+];
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -23,6 +85,10 @@ export default function DashboardPage() {
   const [recentTx, setRecentTx] = useState([]);
   const [rooms, setRooms] = useState([]);
   const [kenoInfo, setKenoInfo] = useState(null);
+  const [topWinners, setTopWinners] = useState({ daily: [], monthly: [] });
+  const [winnersTab, setWinnersTab] = useState('daily');
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => { initialize(); }, []);
@@ -37,6 +103,15 @@ export default function DashboardPage() {
     }
   }, [isInitialized, user?.id]);
 
+  // Auto-advance hero banner carousel
+  useEffect(() => {
+    if (isPaused) return;
+    const timer = setInterval(() => {
+      setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
+    }, 5500);
+    return () => clearInterval(timer);
+  }, [isPaused]);
+
   const loadData = async () => {
     setLoading(true);
     try {
@@ -49,6 +124,7 @@ export default function DashboardPage() {
         setRecentTx(d.recentTx || []);
         setRooms(d.rooms || []);
         setKenoInfo(d.keno || null);
+        if (d.topWinners) setTopWinners(d.topWinners);
         if (d.wallet?.available_balance !== undefined) {
           updateBalance(d.wallet.available_balance);
         }
@@ -72,213 +148,244 @@ export default function DashboardPage() {
 
   if (!isInitialized || !user) return <PageLoader />;
 
-  const liveCount = rooms.filter(r => r.session_status === 'active').length;
+  const activeSlide = HERO_SLIDES[slideIdx];
+  const winnerList = winnersTab === 'daily' ? (topWinners.daily || []) : (topWinners.monthly || []);
 
   return (
     <div className="min-h-screen">
       <Navbar />
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
 
-        {/* 1. Game Promotion Hero — First thing the player sees */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-br from-navy-800 via-navy-900 to-navy-950 border border-gold-500/40 rounded-2xl p-6 sm:p-8 mb-8 shadow-gold relative overflow-hidden"
+        {/* 1. Animated Hero Carousel + Floating Top Winners Panel */}
+        <div
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
+          className={`relative rounded-2xl border-2 ${activeSlide.borderClass} overflow-hidden mb-6 shadow-2xl transition-colors duration-500`}
         >
-          <div className="absolute top-0 right-0 w-72 h-72 bg-gold-500/10 rounded-full -translate-y-32 translate-x-32 pointer-events-none" />
-          <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-            <div className="max-w-2xl">
-              <div className="flex flex-wrap items-center gap-2 mb-3">
-                <span className="inline-flex items-center gap-1.5 bg-gold-500/15 border border-gold-500/30 rounded-full px-3 py-1 text-xs font-semibold text-gold-400">
-                  <FaStar size={11} /> {t('dashboard.promoBadge')}
-                </span>
-                {liveCount > 0 && (
-                  <span className="inline-flex items-center gap-1.5 bg-green-500/15 border border-green-500/30 rounded-full px-3 py-1 text-xs font-semibold text-green-400">
-                    <span className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
-                    {liveCount} Live {liveCount === 1 ? 'Game' : 'Games'}
-                  </span>
+          <div className="relative min-h-[300px] sm:min-h-[330px] flex flex-col lg:flex-row items-stretch">
+            {/* Animated Slide Background & Content */}
+            <div className="relative flex-1 overflow-hidden">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeSlide.id}
+                  initial={{ opacity: 0, x: 40 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -40 }}
+                  transition={{ duration: 0.45, ease: 'easeOut' }}
+                  style={{ background: activeSlide.bgStyle }}
+                  className="relative h-full p-6 sm:p-8 flex flex-col justify-between min-h-[290px]"
+                >
+                  {/* Animated radial rays */}
+                  <div className="pointer-events-none absolute inset-0 opacity-20 bg-[repeating-conic-gradient(from_0deg_at_55%_50%,rgba(255,255,255,0.12)_0deg_8deg,transparent_8deg_20deg)]" />
+
+                  {/* Floating animated balls/orbs */}
+                  <div className="pointer-events-none hidden sm:block">
+                    {activeSlide.balls.map((b, i) => (
+                      <motion.div
+                        key={b.label}
+                        animate={{
+                          y: [0, i % 2 === 0 ? -12 : 12, 0],
+                          rotate: [0, i % 2 === 0 ? 6 : -6, 0],
+                        }}
+                        transition={{ duration: 3.2 + i * 0.4, repeat: Infinity, ease: 'easeInOut' }}
+                        style={{ top: b.top, left: b.left }}
+                        className={`absolute w-14 h-14 rounded-full bg-gradient-to-br ${b.bg} flex items-center justify-center font-black text-white text-sm shadow-[0_10px_28px_rgba(0,0,0,0.55)] border border-white/25`}
+                      >
+                        <span className="absolute top-1.5 left-3 w-3 h-1.5 rounded-full bg-white/35" />
+                        {b.label}
+                      </motion.div>
+                    ))}
+                  </div>
+
+                  {/* Top welcome & quick controls */}
+                  <div className="relative z-10 flex items-center justify-between gap-2 mb-3">
+                    <span className="text-xs text-gray-300 bg-black/30 backdrop-blur-sm border border-white/10 rounded-full px-3 py-1">
+                      {t('dashboard.welcome')}, <strong className="text-white">{user.full_name?.split(' ')[0]}</strong> · {user.player_id}
+                    </span>
+
+                    <div className="flex items-center gap-1.5 lg:hidden">
+                      <button
+                        type="button"
+                        onClick={() => setSlideIdx((s) => (s - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+                        className="w-8 h-8 rounded-lg bg-black/50 hover:bg-black/80 border border-white/15 flex items-center justify-center text-white"
+                        aria-label="Previous slide"
+                      >
+                        <FaChevronLeft size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSlideIdx((s) => (s + 1) % HERO_SLIDES.length)}
+                        className="w-8 h-8 rounded-lg bg-black/50 hover:bg-black/80 border border-white/15 flex items-center justify-center text-white"
+                        aria-label="Next slide"
+                      >
+                        <FaChevronRight size={12} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Main Hero Text & CTA */}
+                  <div className="relative z-10 max-w-xl my-auto">
+                    <p className="text-xs sm:text-sm font-black tracking-widest text-white/80 uppercase mb-1">
+                      {activeSlide.eyebrow}
+                    </p>
+                    <h1 className="text-4xl sm:text-5xl font-black italic tracking-tight leading-none mb-2">
+                      <span className="bg-gradient-to-b from-white via-gray-100 to-gray-400 bg-clip-text text-transparent">
+                        {activeSlide.brandPrefix}
+                      </span>{' '}
+                      <span className={activeSlide.accentColor}>{activeSlide.brandAccent}</span>
+                    </h1>
+                    <p className={`text-xs sm:text-sm font-extrabold uppercase tracking-wide mb-2 ${activeSlide.accentColor}`}>
+                      {activeSlide.subtitle}
+                    </p>
+                    <p className="text-gray-200 text-xs sm:text-sm mb-5 max-w-md">
+                      {activeSlide.detail}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Link
+                        href={activeSlide.href}
+                        className="px-6 py-2.5 rounded-xl bg-[#49b675] hover:bg-[#3aa466] text-white font-black text-sm shadow-[0_6px_20px_rgba(73,182,117,0.45)] transition-all hover:scale-105 inline-flex items-center gap-2"
+                      >
+                        {activeSlide.ctaLabel}
+                      </Link>
+                      <Link
+                        href="/games"
+                        className="px-5 py-2.5 rounded-xl bg-black/45 hover:bg-black/70 border border-white/20 text-white font-bold text-sm transition-colors inline-flex items-center gap-2"
+                      >
+                        <FaGamepad size={14} /> {t('nav.games') || 'Games'}
+                      </Link>
+                      {wallet?.pending_deposit > 0 && (
+                        <Link href="/wallet" className="text-xs text-yellow-300 hover:underline">
+                          + {parseFloat(wallet.pending_deposit).toFixed(2)} ETB pending
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Slide dots */}
+                  <div className="relative z-10 flex items-center gap-2 mt-4">
+                    {HERO_SLIDES.map((s, idx) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setSlideIdx(idx)}
+                        aria-label={`Slide ${idx + 1}`}
+                        className={`h-1.5 rounded-full transition-all ${
+                          idx === slideIdx ? 'w-7 bg-[#49b675]' : 'w-2 bg-white/30 hover:bg-white/60'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+
+            {/* Right Overlay: Top Winners Panel (Daily / Monthly) */}
+            <aside className="lg:w-80 bg-[#0b1320]/95 backdrop-blur-md border-t lg:border-t-0 lg:border-l border-white/10 flex flex-col">
+              {/* Prev / Next arrows + DAILY / MONTHLY tabs */}
+              <div className="flex items-center justify-between px-3 pt-2.5 pb-1 border-b border-white/10">
+                <div className="grid grid-cols-2 flex-1 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setWinnersTab('daily')}
+                    className={`py-2 border-b-2 transition-colors ${
+                      winnersTab === 'daily'
+                        ? 'text-white border-[#49b675]'
+                        : 'text-gray-400 border-transparent hover:text-gray-200'
+                    }`}
+                  >
+                    DAILY
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWinnersTab('monthly')}
+                    className={`py-2 border-b-2 transition-colors ${
+                      winnersTab === 'monthly'
+                        ? 'text-white border-[#49b675]'
+                        : 'text-gray-400 border-transparent hover:text-gray-200'
+                    }`}
+                  >
+                    MONTHLY
+                  </button>
+                </div>
+                <div className="hidden lg:flex items-center gap-1 ml-2">
+                  <button
+                    type="button"
+                    onClick={() => setSlideIdx((s) => (s - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+                    className="w-7 h-7 rounded bg-[#142033] hover:bg-[#1e2f4a] border border-white/10 flex items-center justify-center text-gray-300"
+                    aria-label="Previous banner"
+                  >
+                    <FaChevronLeft size={10} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSlideIdx((s) => (s + 1) % HERO_SLIDES.length)}
+                    className="w-7 h-7 rounded bg-[#142033] hover:bg-[#1e2f4a] border border-white/10 flex items-center justify-center text-gray-300"
+                    aria-label="Next banner"
+                  >
+                    <FaChevronRight size={10} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="px-3 py-1.5 text-[11px] font-bold text-gray-400 border-b border-white/5">
+                Top Winners
+              </div>
+
+              <div className="flex-1 max-h-60 overflow-y-auto divide-y divide-white/5">
+                {winnerList.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-gray-500">
+                    No winners recorded in this period yet. Play to claim the top spot!
+                  </div>
+                ) : (
+                  winnerList.map((w) => (
+                    <Link
+                      key={w.id}
+                      href={w.route || '/games'}
+                      className="flex items-center justify-between gap-2.5 px-3 py-2 hover:bg-white/5 transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-11 h-8 rounded-lg flex items-center justify-center text-[10px] font-black flex-shrink-0 ${
+                            w.game_type === 'Keno'
+                              ? 'bg-[#173629] border border-[#49b675]/50 text-[#6ee7a0]'
+                              : 'bg-navy-800 border border-gold-500/40 text-gold-400'
+                          }`}
+                        >
+                          {w.game_type === 'Keno' ? 'KENO' : 'BINGO'}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[11px] text-gray-300 font-mono truncate">{w.player_label}</p>
+                          <p className="text-xs font-black text-[#4ade80]">
+                            {parseFloat(w.amount || 0).toLocaleString()} ETB
+                          </p>
+                          {w.created_at && (
+                            <p className="text-[10px] text-gray-500">
+                              {format(new Date(w.created_at), 'dd/MM/yyyy, HH:mm')}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <FaExternalLinkAlt size={10} className="text-gray-400 flex-shrink-0" />
+                    </Link>
+                  ))
                 )}
               </div>
-
-              <p className="text-sm text-gray-400 mb-1">
-                {t('dashboard.welcome')}, <span className="text-white font-semibold">{user.full_name?.split(' ')[0]}</span> · {user.player_id}
-              </p>
-              <h1 className="text-3xl sm:text-4xl font-black text-white leading-tight mb-3">
-                {t('dashboard.promoTitle')}
-              </h1>
-              <p className="text-gray-300 text-sm sm:text-base mb-5">
-                {t('dashboard.promoSubtitle')}
-              </p>
-
-              <div className="flex flex-wrap gap-2 text-xs text-gray-300">
-                <span className="bg-navy-900/90 border border-navy-700 rounded-lg px-3 py-1.5">🎱 {t('dashboard.promoHighlight1')}</span>
-                <span className="bg-navy-900/90 border border-navy-700 rounded-lg px-3 py-1.5">🏆 {t('dashboard.promoHighlight2')}</span>
-                <span className="bg-navy-900/90 border border-navy-700 rounded-lg px-3 py-1.5">⚡ {t('dashboard.promoHighlight3')}</span>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row lg:flex-col gap-3 flex-shrink-0">
-              <Link href="/rooms" className="btn-primary flex items-center justify-center gap-2 py-3 px-6 text-base whitespace-nowrap">
-                <FaGamepad size={16} /> {t('dashboard.playNow')} <FaArrowRight size={13} />
-              </Link>
-              <Link href="/keno" className="btn-secondary flex items-center justify-center gap-2 py-2.5 px-6 text-sm whitespace-nowrap">
-                <FaTh size={14} /> Play Keno (1–80)
-              </Link>
-              {wallet?.pending_deposit > 0 && (
-                <Link href="/wallet" className="text-xs text-yellow-400 hover:underline text-center">
-                  + {parseFloat(wallet.pending_deposit).toFixed(2)} ETB pending deposit
-                </Link>
-              )}
-            </div>
+            </aside>
           </div>
-        </motion.div>
+        </div>
 
-        {/* 2. Both Games Explained — Bingo & Keno */}
-        <motion.section
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 }}
-          className="mb-8"
-        >
-          <h2 className="text-xl font-black text-white mb-4 flex items-center gap-2">
-            <FaStar className="text-gold-400" size={16} /> {t('dashboard.howGamesWork')}
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="card border border-gold-500/30 flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-2xl">🎱</span>
-                    <h3 className="text-lg font-black text-white">{t('dashboard.bingoGuideTitle')}</h3>
-                  </div>
-                  <span className="text-xs font-semibold text-gold-400 bg-gold-500/10 border border-gold-500/30 rounded-full px-2.5 py-0.5">
-                    {t('dashboard.bingoGuideEntry')}
-                  </span>
-                </div>
-                <p className="text-sm text-gray-300 leading-relaxed">{t('dashboard.bingoGuideDesc')}</p>
-              </div>
-              <Link href="/rooms" className="btn-secondary inline-flex items-center justify-center gap-2 text-sm py-2 px-4 self-start">
-                <FaGamepad size={13} /> {t('dashboard.bingoGuideBtn')} <FaArrowRight size={11} />
-              </Link>
-            </div>
+        {/* 2. Unified Games Lobby (Category Filter + Search + Direct Play Cards) */}
+        <GamesShowcase
+          rooms={rooms}
+          kenoInfo={kenoInfo}
+          onJoinRoom={handleJoinRoom}
+          onWatchRoom={handleWatchRoom}
+          loading={loading}
+          noRoomsText={t('dashboard.noRooms')}
+        />
 
-            <div className="card border border-gold-500/30 flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-lg bg-gold-gradient flex items-center justify-center text-navy-950">
-                      <FaTh size={15} />
-                    </span>
-                    <h3 className="text-lg font-black text-white">{t('dashboard.kenoGuideTitle')}</h3>
-                  </div>
-                  <span className="text-xs font-semibold text-green-400 bg-green-500/10 border border-green-500/30 rounded-full px-2.5 py-0.5">
-                    {t('dashboard.kenoGuideEntry')}
-                  </span>
-                </div>
-                <p className="text-sm text-gray-300 leading-relaxed">{t('dashboard.kenoGuideDesc')}</p>
-              </div>
-              <Link href="/keno" className="btn-primary inline-flex items-center justify-center gap-2 text-sm py-2 px-4 self-start">
-                <FaTh size={13} /> {t('dashboard.kenoGuideBtn')} <FaArrowRight size={11} />
-              </Link>
-            </div>
-          </div>
-        </motion.section>
-
-        {/* 3. Available Games — Right below */}
-        <motion.section
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="mb-8"
-        >
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-2xl font-black text-white flex items-center gap-2">
-              <FaGamepad className="text-gold-400" size={20} /> {t('dashboard.availableGames')}
-            </h2>
-            <Link href="/rooms" className="text-gold-400 text-sm font-medium hover:text-gold-300 flex items-center gap-1">
-              {t('dashboard.viewAllRooms')} <FaArrowRight size={12} />
-            </Link>
-          </div>
-
-          {/* Featured Live Keno Game Card */}
-          <Link
-            href="/keno"
-            className="group block rounded-2xl overflow-hidden border border-[#2c5243] hover:border-[#49b675] transition-all mb-4 shadow-xl"
-            style={{
-              background:
-                'radial-gradient(ellipse 75% 90% at 50% 15%, rgba(45, 165, 102, 0.42), rgba(10, 19, 21, 0.98) 72%), #0b1416',
-            }}
-          >
-            <div className="p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-5">
-              <div className="flex flex-col sm:flex-row items-center gap-5 text-center sm:text-left">
-                {/* FastKeno 80 Ball emblem matching promo artwork */}
-                <div className="relative flex flex-col items-center justify-center px-4 py-2 rounded-xl bg-[#0b1517]/70 border border-[#24473a] overflow-hidden flex-shrink-0">
-                  <div className="text-xl sm:text-2xl font-black italic tracking-tight leading-none select-none flex items-center">
-                    <span className="bg-gradient-to-b from-white via-gray-200 to-gray-400 bg-clip-text text-transparent">
-                      FAST
-                    </span>
-                    <span className="text-[#52c97e] ml-0.5">KENO</span>
-                  </div>
-                  <div className="mt-2 w-12 h-12 rounded-full flex items-center justify-center text-white font-black text-lg relative bg-[radial-gradient(circle_at_30%_28%,#6ee7a0,#15803d_65%,#052e16)] shadow-[0_6px_18px_rgba(73,182,117,0.45)] border border-emerald-300/40">
-                    <span className="absolute top-1.5 left-2.5 w-3 h-1.5 rounded-full bg-white/35 pointer-events-none" />
-                    80
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-1.5">
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-[#49b675]/20 text-[#6ee7a0] border border-[#49b675]/40">
-                      FASTKENO
-                    </span>
-                    <span className="flex items-center gap-1 text-xs text-[#52c97e] font-semibold">
-                      <span className="w-2 h-2 bg-[#49b675] rounded-full animate-pulse" />
-                      LIVE 1-MIN ROUNDS
-                    </span>
-                    {kenoInfo?.currentRound && (
-                      <span className="text-xs text-gray-400 flex items-center gap-1">
-                        <FaClock size={10} /> Round #{kenoInfo.currentRound.round_number}
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="text-xl font-black text-white">Keno (1–80)</h3>
-                  <p className="text-sm text-gray-300 mt-0.5">
-                    Pick 1–10 numbers · Stake 10–5,000 ETB · 2-spot 1 hit returns 1x · Win up to 10,000x!
-                  </p>
-                </div>
-              </div>
-
-              <span className="px-6 py-2.5 rounded-xl bg-[#49b675] group-hover:bg-[#3ca366] text-white font-black text-sm flex items-center justify-center gap-2 whitespace-nowrap shadow-[0_4px_16px_rgba(73,182,117,0.35)] transition-colors">
-                <FaTh size={14} /> Play Keno <FaArrowRight size={12} />
-              </span>
-            </div>
-          </Link>
-
-          {loading && rooms.length === 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              {[0, 1, 2, 3].map((idx) => (
-                <div key={idx} className="card h-56 animate-pulse bg-navy-800/60" />
-              ))}
-            </div>
-          ) : rooms.length === 0 ? (
-            <div className="card text-center py-8 text-gray-400">
-              {t('dashboard.noRooms')}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              {rooms.map((room) => (
-                <RoomCard
-                  key={room.id}
-                  room={room}
-                  onJoin={handleJoinRoom}
-                  onWatch={handleWatchRoom}
-                  isJoining={false}
-                  disabled={false}
-                />
-              ))}
-            </div>
-          )}
-        </motion.section>
-
+        {/* 3. Player Stats */}
         {stats && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
             {[
@@ -288,7 +395,7 @@ export default function DashboardPage() {
               { label: t('wallet.totalDeposited'), value: parseFloat(wallet?.total_deposited || 0).toFixed(2), icon: <FaArrowDown />, color: 'text-purple-400' },
             ].map((s, i) => (
               <motion.div key={s.label} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
-                transition={{ delay: 0.2 + i * 0.05 }} className="stat-card">
+                transition={{ delay: 0.1 + i * 0.04 }} className="stat-card">
                 <div className={`text-lg ${s.color}`}>{s.icon}</div>
                 <div className="stat-value text-lg">{s.value}</div>
                 <div className="stat-label text-xs">{s.label}</div>
@@ -297,8 +404,9 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {/* 4. Recent Games & Profile / Transactions */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.3 }} className="lg:col-span-2">
+          <div className="lg:col-span-2">
             {recentGames.length > 0 ? (
               <div className="card">
                 <div className="flex items-center justify-between mb-4">
@@ -328,15 +436,15 @@ export default function DashboardPage() {
               </div>
             ) : (
               <div className="card text-center py-8">
-                <p className="text-gray-400 text-sm mb-3">No recent games yet. Join a room above to start playing!</p>
-                <Link href="/rooms" className="btn-primary inline-flex items-center gap-2 text-sm py-2 px-4">
-                  <FaGamepad size={14} /> {t('dashboard.playNow')}
+                <p className="text-gray-400 text-sm mb-3">No recent games yet. Pick any game above to start playing!</p>
+                <Link href="/games" className="btn-primary inline-flex items-center gap-2 text-sm py-2 px-4">
+                  <FaTh size={14} /> Browse Games
                 </Link>
               </div>
             )}
-          </motion.div>
+          </div>
 
-          <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.4 }} className="space-y-4">
+          <div className="space-y-4">
             <div className="card">
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-12 h-12 bg-gold-gradient rounded-full flex items-center justify-center">
@@ -347,15 +455,7 @@ export default function DashboardPage() {
                   <p className="text-xs text-gray-400">{user.player_id}</p>
                 </div>
               </div>
-              <div className="space-y-2">
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-400">KYC</span>
-                  <span className={user.is_kyc_verified ? 'text-green-400' : 'text-yellow-400'}>
-                    {user.is_kyc_verified ? '✓ Verified' : 'Pending'}
-                  </span>
-                </div>
-              </div>
-              <Link href="/profile" className="btn-secondary w-full mt-4 flex items-center justify-center gap-2 text-sm py-2">
+              <Link href="/profile" className="btn-secondary w-full flex items-center justify-center gap-2 text-sm py-2">
                 <FaUser size={12} /> {t('profile.editProfile')}
               </Link>
             </div>
@@ -382,10 +482,9 @@ export default function DashboardPage() {
                 </div>
               </div>
             )}
-          </motion.div>
+          </div>
         </div>
       </main>
     </div>
   );
 }
-

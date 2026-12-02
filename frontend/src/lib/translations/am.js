@@ -17,6 +17,7 @@ const am = {
   // Navbar
   nav: {
     dashboard: 'ዳሽቦርድ',
+    games: 'ጨዋታዎች',
     gameRooms: 'የጨዋታ ክፍሎች',
     keno: 'ኬኖ',
     wallet: 'ቦርሳ',

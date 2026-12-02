@@ -4,6 +4,69 @@ const { authenticate, invalidateUserCache } = require('../middleware/auth');
 
 const router = express.Router();
 
+function maskPlayerId(playerId) {
+  const s = String(playerId || 'PLAYER').trim();
+  if (s.length <= 2) return `${s[0] || '*'}***`;
+  return `${s[0]}***${s.slice(-2)}`;
+}
+
+async function fetchTopWinners(intervalSql) {
+  try {
+    const res = await query(
+      `SELECT * FROM (
+         (SELECT w.id, 'Bingo' as game_type, r.name as game_name, '/rooms' as route,
+            u.player_id, w.prize_amount as amount, w.created_at
+          FROM winners w
+          JOIN users u ON u.id = w.user_id
+          JOIN game_sessions s ON s.id = w.session_id
+          JOIN bingo_rooms r ON r.id = s.room_id
+          WHERE w.created_at >= NOW() - ${intervalSql}
+          ORDER BY w.prize_amount DESC, w.created_at DESC
+          LIMIT 8)
+         UNION ALL
+         (SELECT t.id, 'Keno' as game_type, 'FastKeno' as game_name, '/keno' as route,
+            u.player_id, t.payout as amount, t.created_at
+          FROM keno_tickets t
+          JOIN users u ON u.id = t.user_id
+          WHERE t.status = 'won' AND t.payout > 0 AND t.created_at >= NOW() - ${intervalSql}
+          ORDER BY t.payout DESC, t.created_at DESC
+          LIMIT 8)
+       ) combined
+       ORDER BY amount DESC, created_at DESC
+       LIMIT 8`
+    );
+    return res.rows.map((row) => ({
+      id: row.id,
+      game_type: row.game_type,
+      game_name: row.game_name,
+      route: row.route,
+      player_label: maskPlayerId(row.player_id),
+      amount: parseFloat(row.amount || 0),
+      created_at: row.created_at,
+    }));
+  } catch {
+    const fallback = await query(
+      `SELECT w.id, 'Bingo' as game_type, r.name as game_name, '/rooms' as route,
+        u.player_id, w.prize_amount as amount, w.created_at
+       FROM winners w
+       JOIN users u ON u.id = w.user_id
+       JOIN game_sessions s ON s.id = w.session_id
+       JOIN bingo_rooms r ON r.id = s.room_id
+       ORDER BY w.prize_amount DESC, w.created_at DESC
+       LIMIT 8`
+    );
+    return fallback.rows.map((row) => ({
+      id: row.id,
+      game_type: row.game_type,
+      game_name: row.game_name,
+      route: row.route,
+      player_label: maskPlayerId(row.player_id),
+      amount: parseFloat(row.amount || 0),
+      created_at: row.created_at,
+    }));
+  }
+}
+
 // GET /api/profile/dashboard — aggregated player dashboard payload (single request)
 router.get('/dashboard', authenticate, async (req, res, next) => {
   try {
@@ -69,6 +132,11 @@ router.get('/dashboard', authenticate, async (req, res, next) => {
       };
     }
 
+    const [dailyWinners, monthlyWinners] = await Promise.all([
+      fetchTopWinners("INTERVAL '24 hours'"),
+      fetchTopWinners("INTERVAL '30 days'"),
+    ]);
+
     res.json({
       success: true,
       data: {
@@ -78,6 +146,10 @@ router.get('/dashboard', authenticate, async (req, res, next) => {
         recentTx: txRes.rows,
         rooms: roomsRes.rows,
         keno,
+        topWinners: {
+          daily: dailyWinners,
+          monthly: monthlyWinners,
+        },
       },
     });
   } catch (error) {

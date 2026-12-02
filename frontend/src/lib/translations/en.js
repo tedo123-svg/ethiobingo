@@ -17,6 +17,7 @@ const en = {
   // Navbar
   nav: {
     dashboard: 'Dashboard',
+    games: 'Games',
     gameRooms: 'Game Rooms',
     keno: 'Keno',
     wallet: 'Wallet',

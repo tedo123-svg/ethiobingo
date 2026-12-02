@@ -17,6 +17,7 @@ const or = {
   // Navbar
   nav: {
     dashboard: 'Daashboordii',
+    games: 'Tapoota',
     gameRooms: 'Kutaalee Tapaa',
     keno: 'Keno',
     wallet: 'Boorsaa',

@@ -23,6 +23,7 @@ export default function RoomCard({ room, onJoin, isJoining, disabled, onWatch })
     <motion.div
       whileHover={{ y: -4, scale: 1.01 }}
       transition={{ duration: 0.2 }}
+      onClick={() => { if (!isJoining && !disabled && onJoin) onJoin(room); }}
       className={clsx(
         'bg-navy-800 border rounded-2xl p-6 cursor-pointer transition-all duration-300',
         config.border, config.glow
@@ -104,7 +105,7 @@ export default function RoomCard({ room, onJoin, isJoining, disabled, onWatch })
       {/* Buttons */}
       <div className="flex gap-2">
         <button
-          onClick={() => onJoin(room)}
+          onClick={(e) => { e.stopPropagation(); onJoin(room); }}
           disabled={isJoining || disabled}
           className={`btn-primary flex-1 ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
         >
@@ -112,7 +113,7 @@ export default function RoomCard({ room, onJoin, isJoining, disabled, onWatch })
         </button>
         {isLive && onWatch && (
           <button
-            onClick={() => onWatch(room)}
+            onClick={(e) => { e.stopPropagation(); onWatch(room); }}
             className="btn-secondary px-3 text-sm whitespace-nowrap"
             title="Watch live game"
           >

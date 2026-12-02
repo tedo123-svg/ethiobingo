@@ -5,7 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import {
   FaCoins, FaBell, FaBars, FaTimes,
   FaSignOutAlt, FaWallet, FaTachometerAlt, FaGamepad,
-  FaShieldAlt, FaGlobe, FaTh
+  FaShieldAlt, FaChevronDown, FaTh, FaArrowRight
 } from 'react-icons/fa';
 import useAuthStore from '../../store/authStore';
 import { useLanguage } from '../../lib/LanguageContext';
@@ -22,9 +22,11 @@ export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
+  const [gamesOpen, setGamesOpen] = useState(false);
   const [platformRevenue, setPlatformRevenue] = useState(null);
   const langRef = useRef(null);
   const notifRef = useRef(null);
+  const gamesRef = useRef(null);
 
   useEffect(() => {
     if (user?.id) {
@@ -40,6 +42,7 @@ export default function Navbar() {
     const handler = (e) => {
       if (langRef.current && !langRef.current.contains(e.target)) setLangOpen(false);
       if (notifRef.current && !notifRef.current.contains(e.target)) setNotifOpen(false);
+      if (gamesRef.current && !gamesRef.current.contains(e.target)) setGamesOpen(false);
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
@@ -113,12 +116,78 @@ export default function Navbar() {
                 <Link href="/dashboard" className={isActive('/dashboard') ? 'nav-link-active' : 'nav-link'}>
                   <FaTachometerAlt size={14} /> {t('nav.dashboard')}
                 </Link>
-                <Link href="/rooms" className={isActive('/rooms') ? 'nav-link-active' : 'nav-link'}>
-                  <FaGamepad size={14} /> {t('nav.gameRooms')}
-                </Link>
-                <Link href="/keno" className={isActive('/keno') ? 'nav-link-active' : 'nav-link'}>
-                  <FaTh size={14} /> {t('nav.keno')}
-                </Link>
+                <div className="relative" ref={gamesRef}>
+                  <button
+                    type="button"
+                    onClick={() => setGamesOpen((o) => !o)}
+                    className={
+                      isActive('/games') || isActive('/rooms') || isActive('/keno') || isActive('/game')
+                        ? 'nav-link-active'
+                        : 'nav-link'
+                    }
+                  >
+                    <FaGamepad size={14} /> {t('nav.games') || 'Games'}
+                    <FaChevronDown size={10} className={`transition-transform ${gamesOpen ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {gamesOpen && (
+                    <div className="absolute left-0 mt-2 w-64 bg-navy-800 border border-navy-600 rounded-2xl shadow-2xl z-50 overflow-hidden p-1.5 space-y-1">
+                      <Link
+                        href="/games"
+                        onClick={() => setGamesOpen(false)}
+                        className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-navy-700 transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-8 h-8 rounded-lg bg-gold-gradient text-navy-950 flex items-center justify-center">
+                            <FaGamepad size={14} />
+                          </span>
+                          <div>
+                            <p className="text-sm font-bold text-white leading-tight">All Games</p>
+                            <p className="text-[11px] text-gray-400">Browse Bingo &amp; FastKeno</p>
+                          </div>
+                        </div>
+                        <FaArrowRight size={11} className="text-gray-400" />
+                      </Link>
+
+                      <Link
+                        href="/keno"
+                        onClick={() => setGamesOpen(false)}
+                        className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-[#172c24] transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-8 h-8 rounded-lg bg-[#49b675] text-white flex items-center justify-center font-black text-xs">
+                            80
+                          </span>
+                          <div>
+                            <p className="text-sm font-bold text-white leading-tight flex items-center gap-1.5">
+                              FastKeno
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#49b675]/20 text-[#6ee7a0] font-black">LIVE</span>
+                            </p>
+                            <p className="text-[11px] text-gray-400">1-Min Draws · Win up to 10,000x</p>
+                          </div>
+                        </div>
+                        <FaArrowRight size={11} className="text-[#52c97e]" />
+                      </Link>
+
+                      <Link
+                        href="/rooms"
+                        onClick={() => setGamesOpen(false)}
+                        className="flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-navy-700 transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-8 h-8 rounded-lg bg-navy-900 border border-gold-500/40 text-gold-400 flex items-center justify-center">
+                            <FaTh size={13} />
+                          </span>
+                          <div>
+                            <p className="text-sm font-bold text-white leading-tight">Ethio Bingo</p>
+                            <p className="text-[11px] text-gray-400">Bronze, Silver, Gold &amp; Diamond</p>
+                          </div>
+                        </div>
+                        <FaArrowRight size={11} className="text-gold-400" />
+                      </Link>
+                    </div>
+                  )}
+                </div>
                 <Link href="/wallet" className={isActive('/wallet') ? 'nav-link-active' : 'nav-link'}>
                   <FaWallet size={14} /> {t('nav.wallet')}
                 </Link>
@@ -297,12 +366,17 @@ export default function Navbar() {
                 <Link href="/dashboard" className="nav-link" onClick={() => setMenuOpen(false)}>
                   <FaTachometerAlt size={14} /> {t('nav.dashboard')}
                 </Link>
-                <Link href="/rooms" className="nav-link" onClick={() => setMenuOpen(false)}>
-                  <FaGamepad size={14} /> {t('nav.gameRooms')}
+                <Link href="/games" className="nav-link" onClick={() => setMenuOpen(false)}>
+                  <FaGamepad size={14} /> {t('nav.games') || 'Games'}
                 </Link>
-                <Link href="/keno" className="nav-link" onClick={() => setMenuOpen(false)}>
-                  <FaTh size={14} /> {t('nav.keno')}
-                </Link>
+                <div className="pl-6 space-y-1">
+                  <Link href="/keno" className="nav-link text-xs py-1.5" onClick={() => setMenuOpen(false)}>
+                    <span className="w-2 h-2 rounded-full bg-[#49b675]" /> FastKeno (1–80)
+                  </Link>
+                  <Link href="/rooms" className="nav-link text-xs py-1.5" onClick={() => setMenuOpen(false)}>
+                    <span className="w-2 h-2 rounded-full bg-gold-400" /> Ethio Bingo Rooms
+                  </Link>
+                </div>
                 <Link href="/wallet" className="nav-link" onClick={() => setMenuOpen(false)}>
                   <FaWallet size={14} /> {t('nav.wallet')}
                 </Link>
