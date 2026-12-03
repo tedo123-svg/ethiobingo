@@ -214,6 +214,10 @@ const en = {
     from1To80: 'From 1 to 80',
     betBtn: 'BET',
     maxBtn: 'MAX',
+    paymentsTitle: 'Payments',
+    paymentsDesc1: 'All winning ball combinations have corresponding odds, which is multiplied by the player\'s bet amount.',
+    paymentsDesc2: 'The winning combination is calculated as the ratio of the number of balls bet to the number of guessed balls.',
+    disconnectionPolicy: 'Disconnection policy: If a disconnection occurs after an active game round and your bets were accepted by the server, the game will proceed as normal and any winnings will be processed according to the game result regardless of the disconnection.',
   },
 
   // Rooms

@@ -19,6 +19,7 @@ import { PageLoader } from '../../components/ui/LoadingSpinner';
 const STAKE_PRESETS = [10, 20, 50, 100, 500, 1000];
 const BOARD_NUMBERS = Array.from({ length: 80 }, (_, i) => i + 1);
 const TEN_SLOTS = Array.from({ length: 10 }, (_, i) => i);
+const ELEVEN_HITS = Array.from({ length: 11 }, (_, i) => i);
 const EMPTY_SET = new Set();
 
 function formatCountdown(seconds, spaced = false) {
@@ -1720,32 +1721,62 @@ export default function KenoPage() {
         </div>
       </main>
 
-      {/* Paytable / Help Modal triggered by mobile ? icon */}
+      {/* Paytable / Payments Matrix Modal triggered by ? icon */}
       {showHelpModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setShowHelpModal(false)}>
+        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3" onClick={() => setShowHelpModal(false)}>
           <div
-            className="bg-[#111c1e] border border-[#273d42] rounded-2xl max-w-md w-full max-h-[80vh] overflow-hidden flex flex-col"
+            className="bg-[#141718] border border-[#2a3235] rounded-2xl max-w-lg w-full max-h-[88vh] overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b border-[#203236] flex items-center justify-between">
-              <h3 className="font-black text-white text-sm">{t('keno.payoutMultipliers')}</h3>
-              <button type="button" onClick={() => setShowHelpModal(false)} className="text-gray-400 hover:text-white">
+            <div className="px-4 py-3 border-b border-[#252b2e] flex items-center justify-between">
+              <h3 className="font-black text-white text-base">{t('keno.paymentsTitle')}</h3>
+              <button type="button" onClick={() => setShowHelpModal(false)} className="text-gray-400 hover:text-white p-1">
                 <FaTimes size={16} />
               </button>
             </div>
-            <div className="p-3 overflow-y-auto space-y-2">
-              {Object.entries(paytable).map(([sp, map]) => (
-                <div key={sp} className="bg-[#172225] border border-[#243438] rounded-lg p-2">
-                  <p className="text-xs font-bold text-white mb-1">{sp} {Number(sp) === 1 ? t('keno.spot') : t('keno.spots')}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {Object.entries(map).map(([hit, mult]) => (
-                      <span key={hit} className="text-[11px] bg-[#0e1618] border border-[#233236] rounded px-1.5 py-0.5 text-gray-300">
-                        {hit} {Number(hit) > 1 ? t('keno.hits') : t('keno.hit')} → <span className="text-[#52c97e] font-bold">{mult}x</span>
-                      </span>
+            <div className="p-4 overflow-y-auto space-y-3 text-xs text-gray-300">
+              <p>{t('keno.paymentsDesc1')}</p>
+              <p>{t('keno.paymentsDesc2')}</p>
+
+              <div className="overflow-x-auto rounded-lg border border-[#2c3235]">
+                <table className="w-full text-center border-collapse text-[11px]">
+                  <thead>
+                    <tr className="bg-[#1a1f21] text-white font-bold">
+                      <th className="border border-[#2c3235] px-1.5 py-1.5 w-7" />
+                      {TEN_SLOTS.map((i) => (
+                        <th key={i + 1} className="border border-[#2c3235] px-1 py-1.5">{i + 1}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ELEVEN_HITS.map((hits) => (
+                      <tr key={hits} className="bg-[#111415]">
+                        <td className="border border-[#2c3235] px-1.5 py-1 font-bold text-white bg-[#1a1f21]">
+                          {hits}
+                        </td>
+                        {TEN_SLOTS.map((i) => {
+                          const spotsCount = i + 1;
+                          const val = paytable?.[spotsCount]?.[hits];
+                          return (
+                            <td
+                              key={spotsCount}
+                              className={`border border-[#2c3235] px-1 py-1 font-semibold ${
+                                val ? 'text-white' : 'text-transparent'
+                              }`}
+                            >
+                              {val ?? ''}
+                            </td>
+                          );
+                        })}
+                      </tr>
                     ))}
-                  </div>
-                </div>
-              ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="text-[11px] text-gray-400 leading-relaxed">
+                {t('keno.disconnectionPolicy')}
+              </p>
             </div>
           </div>
         </div>
