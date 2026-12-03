@@ -14,11 +14,48 @@ const { debitWallet, creditWallet } = require('../utils/walletService');
 
 const DRAW_REVEAL_INTERVAL_MS = 1000;
 const POST_DRAW_PAUSE_MS = 5000;
+const DEMO_KENO_TICKETS_COUNT = 200;
+const DEMO_KENO_STAKES = [10, 20, 20, 50, 50, 100, 200, 500];
+const DEMO_KENO_SPOTS = [2, 2, 3, 3, 3, 4, 4, 5, 6, 7, 8, 10];
+const DEMO_PREFIXES = ['0', '5', '9', '1', '3', 'E', '7', '2'];
+const DEMO_SUFFIXES = ['0', '1', '4', '7', '8', '2', '5', '9'];
 
 function maskPlayerLabel(playerId) {
   const s = String(playerId || 'PLAYER').trim();
   if (s.length <= 2) return `${s[0] || '*'}***`;
   return `${s[0]}***${s[s.length - 1]}`;
+}
+
+function buildDemoKenoTickets(round, count = DEMO_KENO_TICKETS_COUNT) {
+  if (!round) return [];
+  const tickets = [];
+  const now = Date.now();
+  for (let i = 0; i < count; i++) {
+    const spots = DEMO_KENO_SPOTS[Math.floor(Math.random() * DEMO_KENO_SPOTS.length)];
+    const stake = DEMO_KENO_STAKES[Math.floor(Math.random() * DEMO_KENO_STAKES.length)];
+    const picked = new Set();
+    while (picked.size < spots) {
+      picked.add(1 + Math.floor(Math.random() * 80));
+    }
+    const prefix = DEMO_PREFIXES[Math.floor(Math.random() * DEMO_PREFIXES.length)];
+    const suffix = DEMO_SUFFIXES[Math.floor(Math.random() * DEMO_SUFFIXES.length)];
+    tickets.push({
+      id: `demo-${round.round_number}-${i}`,
+      round_id: round.id,
+      player_label: `${prefix}***${suffix}`,
+      selected_numbers: [...picked].sort((a, b) => a - b),
+      spots,
+      stake,
+      matched_numbers: [],
+      matches_count: 0,
+      multiplier: 0,
+      payout: 0,
+      status: 'pending',
+      is_demo_bot: true,
+      created_at: new Date(now - i * 150).toISOString(),
+    });
+  }
+  return tickets;
 }
 
 /**
@@ -32,6 +69,9 @@ class KenoManager {
     this.recentRoundsCache = [];
     this.leadersCache = [];
     this.liveTicketsCache = [];
+    this.demoBotsEnabled = true;
+    this.demoTickets = [];
+    this.demoLeaders = [];
     this.countdownTimer = null;
     this.drawTimers = [];
     this.ready = this.init().catch((err) => {
@@ -121,8 +161,57 @@ class KenoManager {
     }));
   }
 
+  async loadDemoBotSetting() {
+    try {
+      await query(
+        `INSERT INTO platform_settings (key, value, description)
+         VALUES ('demo_bots_enabled', 'true', 'Enable 5 Bingo demo players and 200 Keno demo tickets per round')
+         ON CONFLICT (key) DO NOTHING`
+      );
+      const res = await query("SELECT value FROM platform_settings WHERE key = 'demo_bots_enabled'");
+      this.demoBotsEnabled = res.rows.length === 0 ? true : res.rows[0].value === 'true';
+    } catch {
+      this.demoBotsEnabled = true;
+    }
+  }
+
+  async setDemoBotsEnabled(enabled) {
+    await this.ready;
+    this.demoBotsEnabled = Boolean(enabled);
+    if (!this.demoBotsEnabled) {
+      this.demoTickets = [];
+      this.demoLeaders = [];
+    } else if (this.currentRound?.status === 'betting' && this.demoTickets.length === 0) {
+      this.demoTickets = buildDemoKenoTickets(this.currentRound);
+    }
+    this.io.to('keno').emit('keno:round_stats', {
+      round: this.formatRoundSummary(this.currentRound),
+    });
+  }
+
+  getCombinedLiveTickets() {
+    if (!this.demoBotsEnabled || this.demoTickets.length === 0) {
+      return this.liveTicketsCache;
+    }
+    const realIds = new Set(this.liveTicketsCache.map((t) => t.id));
+    const remaining = Math.max(0, 25 - this.liveTicketsCache.length);
+    return [...this.liveTicketsCache, ...this.demoTickets.slice(0, remaining)].filter(
+      (t, idx, arr) => idx < 25 && (realIds.has(t.id) || t.is_demo_bot)
+    );
+  }
+
+  getCombinedLeaders() {
+    if (!this.demoBotsEnabled || this.demoLeaders.length === 0) {
+      return this.leadersCache;
+    }
+    return [...this.leadersCache, ...this.demoLeaders]
+      .sort((a, b) => b.payout - a.payout || new Date(b.created_at) - new Date(a.created_at))
+      .slice(0, 15);
+  }
+
   async init() {
     await this.ensureTables();
+    await this.loadDemoBotSetting();
     await this.recoverInterruptedRounds();
     await this.pruneOldHistory();
     await this.refreshStaticCaches();
@@ -268,9 +357,12 @@ class KenoManager {
       this.liveTicketsCache = [];
     }
 
+    this.demoTickets = this.demoBotsEnabled ? buildDemoKenoTickets(this.currentRound) : [];
+
     this.io.to('keno').emit('keno:new_round', {
       round: this.formatRoundSummary(this.currentRound),
       remainingSeconds: this.getRemainingSeconds(this.currentRound),
+      liveTickets: this.getCombinedLiveTickets(),
     });
 
     this.countdownTimer = setInterval(() => {
@@ -319,7 +411,7 @@ class KenoManager {
     this.io.to('keno').emit('keno:drawing_started', {
       roundId: updatedRound.id,
       roundNumber: updatedRound.round_number,
-      totalTickets: updatedRound.total_tickets,
+      totalTickets: parseInt(updatedRound.total_tickets || 0, 10) + (this.demoBotsEnabled ? this.demoTickets.length : 0),
       totalStaked: parseFloat(updatedRound.total_staked || 0),
     });
 
@@ -476,6 +568,45 @@ class KenoManager {
         }));
         this.liveTicketsCache = liveTickets;
 
+        if (this.demoBotsEnabled && this.demoTickets.length > 0) {
+          const settledDemo = this.demoTickets.map((dt) => {
+            const evalRes = evaluateKenoTicket(dt.selected_numbers, drawnNumbers, dt.stake);
+            return {
+              ...dt,
+              matched_numbers: evalRes.matchedNumbers,
+              matches_count: evalRes.matchesCount,
+              multiplier: evalRes.multiplier,
+              payout: evalRes.payout,
+              status: evalRes.payout > 0 ? 'won' : 'lost',
+            };
+          });
+          settledDemo.sort((a, b) => b.payout - a.payout);
+          this.demoTickets = settledDemo;
+
+          const topDemoWins = settledDemo
+            .filter((d) => d.payout > 0)
+            .slice(0, 6)
+            .map((d) => ({
+              id: d.id,
+              player_label: d.player_label,
+              round_number: finalRound.round_number,
+              spots: d.spots,
+              matches_count: d.matches_count,
+              multiplier: d.multiplier,
+              stake: d.stake,
+              payout: d.payout,
+              created_at: d.created_at,
+            }));
+          if (topDemoWins.length > 0) {
+            this.demoLeaders = [...topDemoWins, ...this.demoLeaders]
+              .sort((a, b) => b.payout - a.payout)
+              .slice(0, 10);
+          }
+        }
+
+        const combinedLiveTickets = this.getCombinedLiveTickets();
+        const combinedLeaders = this.getCombinedLeaders();
+
         await this.pruneOldHistory();
         await this.refreshStaticCaches();
 
@@ -484,9 +615,9 @@ class KenoManager {
             ...this.formatRoundSummary(finalRound),
             drawn_numbers: drawnNumbers,
           },
-          liveTickets,
+          liveTickets: combinedLiveTickets,
           recentRounds: this.recentRoundsCache,
-          leaders: this.leadersCache,
+          leaders: combinedLeaders,
         });
 
         for (const [uid, tickets] of settledByUser.entries()) {
@@ -512,12 +643,14 @@ class KenoManager {
 
   formatRoundSummary(round) {
     if (!round) return null;
+    const isCurrent = this.currentRound && round.id === this.currentRound.id;
+    const demoCount = isCurrent && this.demoBotsEnabled ? this.demoTickets.length : 0;
     return {
       id: round.id,
       round_number: round.round_number,
       status: round.status,
       betting_ends_at: round.betting_ends_at,
-      total_tickets: parseInt(round.total_tickets || 0, 10),
+      total_tickets: parseInt(round.total_tickets || 0, 10) + demoCount,
       total_staked: parseFloat(round.total_staked || 0),
       total_payout: parseFloat(round.total_payout || 0),
       completed_at: round.completed_at,
@@ -711,8 +844,8 @@ class KenoManager {
         : [],
       recentRounds: this.recentRoundsCache,
       myTickets: ticketsRes.rows,
-      liveTickets: this.liveTicketsCache,
-      leaders: this.leadersCache,
+      liveTickets: this.getCombinedLiveTickets(),
+      leaders: this.getCombinedLeaders(),
       paytable: KENO_PAYTABLE,
       limits: {
         minStake: KENO_MIN_STAKE,

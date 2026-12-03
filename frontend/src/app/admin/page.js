@@ -283,6 +283,21 @@ export default function AdminPage() {
     } finally { setProcessing(false); }
   };
 
+  const handleToggleDemoBots = async () => {
+    const nextEnabled = !(dashboard?.demo_bots_enabled ?? true);
+    setProcessing(true);
+    try {
+      const res = await api.post('/admin/demo-bots/toggle', { enabled: nextEnabled });
+      if (res.data.success) {
+        toast.success(`Demo players ${nextEnabled ? 'enabled' : 'disabled'}`);
+        setDashboard(prev => prev ? { ...prev, demo_bots_enabled: nextEnabled } : prev);
+        if (tab === 'Settings') loadSettings();
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update demo players');
+    } finally { setProcessing(false); }
+  };
+
   if (!isInitialized || !user) return <PageLoader />;
   if (loading && tab === 'Overview') return <><Navbar /><PageLoader /></>;
 
@@ -318,6 +333,37 @@ export default function AdminPage() {
         {/* ── OVERVIEW ── */}
         {tab === 'Overview' && s && (
           <div>
+            {/* Demo Bots Control Banner */}
+            <div className="card mb-6 border border-[#2d4a40] bg-navy-800/90 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="font-bold text-white flex items-center gap-2">
+                  <FaUsers className="text-[#52c97e]" /> Demo Players Mode
+                  <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${
+                    (dashboard?.demo_bots_enabled ?? true)
+                      ? 'bg-emerald-900/60 text-emerald-300 border border-emerald-500/40'
+                      : 'bg-gray-800 text-gray-400 border border-gray-600'
+                  }`}>
+                    {(dashboard?.demo_bots_enabled ?? true) ? 'ACTIVE' : 'OFF'}
+                  </span>
+                </h2>
+                <p className="text-xs text-gray-400 mt-1">
+                  Simulates 5 active players in each Bingo room and 200 tickets per FastKeno draw so the platform feels lively for new players.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={processing}
+                onClick={handleToggleDemoBots}
+                className={`px-4 py-2 rounded-xl font-bold text-xs whitespace-nowrap transition-colors ${
+                  (dashboard?.demo_bots_enabled ?? true)
+                    ? 'bg-red-900/50 hover:bg-red-800/70 text-red-200 border border-red-600/50'
+                    : 'bg-[#49b675] hover:bg-[#3ca366] text-white'
+                }`}
+              >
+                {(dashboard?.demo_bots_enabled ?? true) ? 'Turn Demo Players OFF' : 'Turn Demo Players ON'}
+              </button>
+            </div>
+
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
               <StatCard label="Total Players"      value={s.total_players}           icon={<FaUsers />}    color="text-blue-400" />
               <StatCard label="Active (24h)"       value={s.active_players_24h}      icon={<FaUsers />}    color="text-green-400" />
@@ -894,11 +940,26 @@ export default function AdminPage() {
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-sm font-bold text-gold-400">{s.value}</span>
-                    <button
-                      onClick={() => setSettingEdit({ key: s.key, value: s.value })}
-                      className="text-xs bg-navy-900 border border-navy-600 px-2 py-1 rounded-lg text-gray-400 hover:text-white hover:border-gold-500">
-                      Edit
-                    </button>
+                    {s.key === 'demo_bots_enabled' ? (
+                      <button
+                        type="button"
+                        disabled={processing}
+                        onClick={handleToggleDemoBots}
+                        className={`text-xs px-2.5 py-1 rounded-lg font-bold transition-colors ${
+                          s.value === 'true'
+                            ? 'bg-red-900/50 text-red-200 hover:bg-red-800/70'
+                            : 'bg-[#49b675] text-white hover:bg-[#3ca366]'
+                        }`}
+                      >
+                        {s.value === 'true' ? 'Turn OFF' : 'Turn ON'}
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => setSettingEdit({ key: s.key, value: s.value })}
+                        className="text-xs bg-navy-900 border border-navy-600 px-2 py-1 rounded-lg text-gray-400 hover:text-white hover:border-gold-500">
+                        Edit
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

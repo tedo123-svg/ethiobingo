@@ -98,7 +98,13 @@ router.get('/dashboard', authenticate, isAdmin, async (req, res, next) => {
       ORDER BY win.created_at DESC LIMIT 10
     `);
 
-    const agentFinancials = await fetchAgentFinancials();
+    const [agentFinancials, demoSettingRes] = await Promise.all([
+      fetchAgentFinancials(),
+      query("SELECT value FROM platform_settings WHERE key = 'demo_bots_enabled'"),
+    ]);
+    const demoBotsEnabled = demoSettingRes.rows.length === 0
+      ? true
+      : demoSettingRes.rows[0].value === 'true';
 
     res.json({
       success: true,
@@ -108,6 +114,7 @@ router.get('/dashboard', authenticate, isAdmin, async (req, res, next) => {
         recentWithdrawals: recentWithdrawals.rows,
         recentWinners: recentWinners.rows,
         agentFinancials,
+        demo_bots_enabled: demoBotsEnabled,
       },
     });
   } catch (error) {
@@ -497,12 +504,59 @@ router.patch('/settings/:key', authenticate, isAdmin, async (req, res, next) => 
       return res.status(400).json({ success: false, message: 'value is required' });
     }
 
-    await query(
-      'UPDATE platform_settings SET value = $1, updated_by = $2, updated_at = NOW() WHERE key = $3',
-      [value, req.user.id, req.params.key]
+    const strVal = String(value);
+    const upd = await query(
+      'UPDATE platform_settings SET value = $1, updated_by = $2, updated_at = NOW() WHERE key = $3 RETURNING key',
+      [strVal, req.user.id, req.params.key]
     );
+    if (upd.rows.length === 0 && req.params.key === 'demo_bots_enabled') {
+      await query(
+        `INSERT INTO platform_settings (key, value, description, updated_by)
+         VALUES ('demo_bots_enabled', $1, 'Enable 5 Bingo demo players and 200 Keno demo tickets per round', $2)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by`,
+        [strVal, req.user.id]
+      );
+    }
+
+    if (req.params.key === 'demo_bots_enabled') {
+      const enabled = strVal === 'true';
+      const kenoManager = req.app.get('kenoManager');
+      const gameManager = req.app.get('gameManager');
+      if (kenoManager?.setDemoBotsEnabled) await kenoManager.setDemoBotsEnabled(enabled);
+      if (gameManager?.setDemoBotsEnabled) await gameManager.setDemoBotsEnabled(enabled);
+    }
 
     res.json({ success: true, message: 'Setting updated' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/admin/demo-bots/toggle — toggle simulated Bingo (5) & Keno (200) demo players
+router.post('/demo-bots/toggle', authenticate, isAdmin, async (req, res, next) => {
+  try {
+    const enabled = Boolean(req.body?.enabled);
+    const strVal = enabled ? 'true' : 'false';
+
+    await query(
+      `INSERT INTO platform_settings (key, value, description, updated_by)
+       VALUES ('demo_bots_enabled', $1, 'Enable 5 Bingo demo players and 200 Keno demo tickets per round', $2)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+      [strVal, req.user.id]
+    );
+
+    const kenoManager = req.app.get('kenoManager');
+    const gameManager = req.app.get('gameManager');
+    await Promise.all([
+      kenoManager?.setDemoBotsEnabled ? kenoManager.setDemoBotsEnabled(enabled) : null,
+      gameManager?.setDemoBotsEnabled ? gameManager.setDemoBotsEnabled(enabled) : null,
+    ]);
+
+    res.json({
+      success: true,
+      message: `Demo players ${enabled ? 'enabled' : 'disabled'}`,
+      data: { demo_bots_enabled: enabled },
+    });
   } catch (error) {
     next(error);
   }

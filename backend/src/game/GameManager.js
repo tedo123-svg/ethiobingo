@@ -3,6 +3,16 @@ const { query, withTransaction } = require('../database/db');
 const { generateBingoCard, generateCallingOrder, validateWin } = require('../utils/bingoEngine');
 const { debitWallet, creditWallet } = require('../utils/walletService');
 
+const DEMO_BINGO_BOTS = [
+  { playerId: 'EB900001', fullName: 'Dawit Mekonnen', phoneNumber: '+251900000001', email: 'demobot1@ethiobingo.local' },
+  { playerId: 'EB900002', fullName: 'Selamawit Tadesse', phoneNumber: '+251900000002', email: 'demobot2@ethiobingo.local' },
+  { playerId: 'EB900003', fullName: 'Bereket Abebe', phoneNumber: '+251900000003', email: 'demobot3@ethiobingo.local' },
+  { playerId: 'EB900004', fullName: 'Hanna Girma', phoneNumber: '+251900000004', email: 'demobot4@ethiobingo.local' },
+  { playerId: 'EB900005', fullName: 'Yonas Kebede', phoneNumber: '+251900000005', email: 'demobot5@ethiobingo.local' },
+];
+const DEMO_BOT_PASSWORD_HASH = '$2b$10$demobotdisabledaccountnopasswordhash000000000000000000';
+const DEMO_BINGO_BOT_COUNT = 5;
+
 /**
  * GameManager: manages all in-memory game sessions.
  */
@@ -11,10 +21,316 @@ class GameManager {
     this.io = io;
     // Map sessionId → { session, room, ticker, remaining, callingOrder, callingInterval, winnerDeclared }
     this.activeSessions = new Map();
-    // Recover any sessions left mid-flight from a previous server run
-    this.ready = this.recoverStuckSessions().catch((err) => {
-      console.error('Failed to recover stuck sessions:', err.message);
+    this.demoBotsEnabled = true;
+    this.botUsers = [];
+    this.botUserIds = new Set();
+    this.botReSeedTimers = new Map();
+    // Recover stuck sessions and initialize demo players
+    this.ready = this.init().catch((err) => {
+      console.error('Failed to initialize GameManager:', err.message);
     });
+  }
+
+  async init() {
+    await this.loadDemoBotsSetting();
+    await this.ensureDemoBots();
+    await this.recoverStuckSessions();
+    if (this.demoBotsEnabled) {
+      await this.seedWaitingBotsForAllRooms();
+    }
+  }
+
+  async loadDemoBotsSetting() {
+    try {
+      const res = await query("SELECT value FROM platform_settings WHERE key = 'demo_bots_enabled'");
+      if (res.rows.length > 0) {
+        this.demoBotsEnabled = String(res.rows[0].value).toLowerCase() !== 'false';
+      } else {
+        await query(
+          `INSERT INTO platform_settings (key, value, description)
+           VALUES ('demo_bots_enabled', 'true', 'Show 5 demo players in Bingo rooms and 200 demo tickets per Keno draw')
+           ON CONFLICT (key) DO NOTHING`
+        );
+        this.demoBotsEnabled = true;
+      }
+    } catch (err) {
+      console.warn('[GameManager] Failed to load demo_bots_enabled setting:', err.message);
+      this.demoBotsEnabled = true;
+    }
+  }
+
+  async ensureDemoBots() {
+    if (this.botUsers.length >= DEMO_BINGO_BOT_COUNT) {
+      return this.botUsers;
+    }
+
+    const resolvedBots = [];
+    await withTransaction(async (client) => {
+      for (const profile of DEMO_BINGO_BOTS) {
+        const userRes = await client.query(
+          'SELECT id, player_id, full_name FROM users WHERE email = $1 OR player_id = $2 OR phone_number = $3 LIMIT 1',
+          [profile.email, profile.playerId, profile.phoneNumber]
+        );
+
+        let botRow = userRes.rows[0];
+        if (!botRow) {
+          const inserted = await client.query(
+            `INSERT INTO users (
+              player_id, full_name, phone_number, email, password_hash, date_of_birth,
+              is_age_verified, is_phone_verified, account_status, role
+            ) VALUES ($1, $2, $3, $4, $5, '1995-01-01', true, true, 'active', 'player')
+            RETURNING id, player_id, full_name`,
+            [profile.playerId, profile.fullName, profile.phoneNumber, profile.email, DEMO_BOT_PASSWORD_HASH]
+          );
+          botRow = inserted.rows[0];
+        }
+
+        await client.query(
+          `INSERT INTO wallets (user_id, available_balance, is_demo)
+           VALUES ($1, 0, true)
+           ON CONFLICT (user_id) DO NOTHING`,
+          [botRow.id]
+        );
+
+        resolvedBots.push(botRow);
+      }
+    });
+
+    this.botUsers = resolvedBots;
+    this.botUserIds = new Set(resolvedBots.map((b) => b.id));
+    return this.botUsers;
+  }
+
+  async setDemoBotsEnabled(enabled) {
+    this.demoBotsEnabled = Boolean(enabled);
+    await this.ready.catch(() => {});
+
+    if (this.demoBotsEnabled) {
+      await this.ensureDemoBots();
+      await this.seedWaitingBotsForAllRooms();
+    } else {
+      await this.clearWaitingDemoBots();
+    }
+    return this.demoBotsEnabled;
+  }
+
+  scheduleRoomBotReseed(roomId, delayMs = 4000) {
+    if (!this.demoBotsEnabled || !roomId) return;
+    if (this.botReSeedTimers.has(roomId)) {
+      clearTimeout(this.botReSeedTimers.get(roomId));
+    }
+    const timer = setTimeout(() => {
+      this.botReSeedTimers.delete(roomId);
+      if (!this.demoBotsEnabled) return;
+      this.seedWaitingBotsForRoom(roomId).catch((err) => {
+        console.error(`[GameManager] Failed to re-seed demo bots for room ${roomId}:`, err.message);
+      });
+    }, delayMs);
+    this.botReSeedTimers.set(roomId, timer);
+  }
+
+  async seedWaitingBotsForAllRooms() {
+    if (!this.demoBotsEnabled) return;
+    await this.ensureDemoBots();
+    const roomsRes = await query('SELECT * FROM bingo_rooms WHERE is_active = true');
+    for (const room of roomsRes.rows) {
+      await this.seedWaitingBotsForRoom(room).catch((err) => {
+        console.error(`[GameManager] Bot seed failed for room ${room.id}:`, err.message);
+      });
+    }
+  }
+
+  async seedBotsIntoSession(client, session, room) {
+    if (!this.demoBotsEnabled || this.botUsers.length === 0) return session;
+    if (!session || session.status !== 'waiting') return session;
+
+    const existingParts = await client.query(
+      'SELECT user_id, card_number FROM game_participants WHERE session_id = $1',
+      [session.id]
+    );
+
+    const existingUserIds = new Set(existingParts.rows.map((p) => p.user_id));
+    const takenCards = new Set(
+      existingParts.rows.map((p) => parseInt(p.card_number, 10)).filter((n) => Number.isInteger(n))
+    );
+
+    const availableCards = [];
+    for (let c = 1; c <= 80; c++) {
+      if (!takenCards.has(c)) availableCards.push(c);
+    }
+    for (let i = availableCards.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [availableCards[i], availableCards[j]] = [availableCards[j], availableCards[i]];
+    }
+
+    let botsAlreadyInSession = existingParts.rows.filter((p) => this.botUserIds.has(p.user_id)).length;
+    let addedCount = 0;
+
+    for (const bot of this.botUsers) {
+      if (botsAlreadyInSession >= DEMO_BINGO_BOT_COUNT) break;
+      if (existingUserIds.has(bot.id)) continue;
+      if (session.total_players + addedCount >= room.max_players) break;
+      if (availableCards.length === 0) break;
+
+      const cardNum = availableCards.pop();
+      const card = generateBingoCard();
+      const participantId = uuidv4();
+      const cardId = uuidv4();
+
+      await client.query(
+        `INSERT INTO game_participants (id, session_id, user_id, card_id, entry_fee_paid, wallet_transaction_id, auto_mark, is_demo, card_number)
+         VALUES ($1, $2, $3, $4, $5, NULL, true, true, $6)`,
+        [participantId, session.id, bot.id, cardId, room.entry_fee, cardNum]
+      );
+
+      await client.query(
+        `INSERT INTO bingo_cards (id, session_id, user_id, participant_id, card_numbers)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [cardId, session.id, bot.id, participantId, JSON.stringify(card)]
+      );
+
+      existingUserIds.add(bot.id);
+      botsAlreadyInSession++;
+      addedCount++;
+    }
+
+    if (addedCount === 0) return session;
+
+    const commissionPct = parseFloat(room.platform_commission_percent ?? 15);
+    const newTotal = session.total_players + addedCount;
+    const newPrizePool = +(parseFloat(session.total_prize_pool) + parseFloat(room.entry_fee) * addedCount).toFixed(2);
+    const commission = +(newPrizePool * commissionPct / 100).toFixed(2);
+    const winnerPrize = +(newPrizePool - commission).toFixed(2);
+
+    const updated = await client.query(
+      `UPDATE game_sessions SET
+        total_players = $1,
+        total_prize_pool = $2,
+        platform_commission = $3,
+        winner_prize = $4,
+        updated_at = NOW()
+       WHERE id = $5
+       RETURNING *`,
+      [newTotal, newPrizePool, commission, winnerPrize, session.id]
+    );
+    return updated.rows[0];
+  }
+
+  async seedWaitingBotsForRoom(roomOrId) {
+    if (!this.demoBotsEnabled) return null;
+    await this.ensureDemoBots();
+
+    let room = roomOrId;
+    if (typeof roomOrId === 'string') {
+      const roomRes = await query('SELECT * FROM bingo_rooms WHERE id = $1 AND is_active = true', [roomOrId]);
+      room = roomRes.rows[0];
+    }
+    if (!room) return null;
+
+    let updatedSession = null;
+    await withTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [room.id]);
+
+      const activeCheck = await client.query(
+        "SELECT * FROM game_sessions WHERE room_id = $1 AND status IN ('waiting','starting','active') ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
+        [room.id]
+      );
+
+      let session = activeCheck.rows[0];
+      if (session && session.status !== 'waiting') {
+        return;
+      }
+
+      if (!session) {
+        const sessionId = uuidv4();
+        const sessionCode = `${room.tier.toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+        const created = await client.query(
+          `INSERT INTO game_sessions (id, room_id, session_code, status, total_players, total_prize_pool,
+            platform_commission, winner_prize, called_numbers, is_demo)
+           VALUES ($1, $2, $3, 'waiting', 0, 0, 0, 0, '{}', $4)
+           RETURNING *`,
+          [sessionId, room.id, sessionCode, process.env.DEMO_MODE === 'true']
+        );
+        session = created.rows[0];
+      }
+
+      updatedSession = await this.seedBotsIntoSession(client, session, room);
+    });
+
+    return updatedSession;
+  }
+
+  async clearWaitingDemoBots() {
+    for (const timer of this.botReSeedTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.botReSeedTimers.clear();
+
+    if (this.botUserIds.size === 0) return;
+    const botIds = Array.from(this.botUserIds);
+    const affectedUpdates = [];
+
+    await withTransaction(async (client) => {
+      const waitingRes = await client.query(
+        `SELECT gs.*, br.entry_fee, br.platform_commission_percent
+         FROM game_sessions gs
+         JOIN bingo_rooms br ON br.id = gs.room_id
+         WHERE gs.status = 'waiting'
+           AND EXISTS (
+             SELECT 1 FROM game_participants gp
+             WHERE gp.session_id = gs.id AND gp.user_id = ANY($1::uuid[])
+           )
+         FOR UPDATE OF gs`,
+        [botIds]
+      );
+
+      for (const session of waitingRes.rows) {
+        await client.query(
+          'DELETE FROM bingo_cards WHERE session_id = $1 AND user_id = ANY($2::uuid[])',
+          [session.id, botIds]
+        );
+        await client.query(
+          'DELETE FROM game_participants WHERE session_id = $1 AND user_id = ANY($2::uuid[])',
+          [session.id, botIds]
+        );
+
+        const remainingRes = await client.query(
+          'SELECT COUNT(*)::int AS cnt, COALESCE(SUM(entry_fee_paid), 0)::numeric AS pool FROM game_participants WHERE session_id = $1',
+          [session.id]
+        );
+        const remainingCount = remainingRes.rows[0]?.cnt || 0;
+        const remainingPool = +parseFloat(remainingRes.rows[0]?.pool || 0).toFixed(2);
+
+        if (remainingCount === 0) {
+          await client.query('DELETE FROM game_sessions WHERE id = $1', [session.id]);
+        } else {
+          const commissionPct = parseFloat(session.platform_commission_percent ?? 15);
+          const commission = +(remainingPool * commissionPct / 100).toFixed(2);
+          const winnerPrize = +(remainingPool - commission).toFixed(2);
+
+          await client.query(
+            `UPDATE game_sessions
+             SET total_players = $1, total_prize_pool = $2, platform_commission = $3, winner_prize = $4, updated_at = NOW()
+             WHERE id = $5`,
+            [remainingCount, remainingPool, commission, winnerPrize, session.id]
+          );
+          affectedUpdates.push({
+            sessionId: session.id,
+            total_players: remainingCount,
+            prize_pool: remainingPool,
+            winner_prize: winnerPrize,
+          });
+        }
+      }
+    });
+
+    for (const upd of affectedUpdates) {
+      this.io.to(`session:${upd.sessionId}`).emit('room_update', {
+        total_players: upd.total_players,
+        prize_pool: upd.prize_pool,
+        winner_prize: upd.winner_prize,
+      });
+    }
   }
 
   /**
@@ -43,6 +359,7 @@ class GameManager {
         );
 
         for (const p of participants.rows) {
+          if (this.botUserIds.has(p.user_id)) continue;
           await creditWallet(client, {
             userId: p.user_id,
             amount: parseFloat(p.entry_fee_paid),
@@ -313,6 +630,9 @@ class GameManager {
           [newTotal, newPrizePool, commission, winnerPrize, session.id]
         );
         session = updated.rows[0];
+        if (this.demoBotsEnabled && session.status === 'waiting') {
+          session = await this.seedBotsIntoSession(client, session, room);
+        }
         return { ok: true };
       });
 
@@ -478,6 +798,33 @@ class GameManager {
 
     const callingOrder = generateCallingOrder();
 
+    const botIds = Array.from(this.botUserIds);
+    let botCards = [];
+    if (botIds.length > 0) {
+      const botCardsRes = await query(
+        `SELECT bc.id AS card_id, bc.user_id, bc.card_numbers
+         FROM bingo_cards bc
+         WHERE bc.session_id = $1 AND bc.user_id = ANY($2::uuid[])`,
+        [session.id, botIds]
+      );
+      botCards = botCardsRes.rows;
+    }
+
+    let winningPatterns = ['horizontal', 'vertical', 'diagonal', 'full_house'];
+    try {
+      const parsedPatterns = Array.isArray(room.winning_patterns)
+        ? room.winning_patterns
+        : JSON.parse(room.winning_patterns || '[]');
+      if (Array.isArray(parsedPatterns) && parsedPatterns.length > 0) {
+        winningPatterns = parsedPatterns;
+      }
+    } catch {
+      // Keep default winning patterns
+    }
+    sessionData.botCards = botCards;
+    sessionData.winningPatterns = winningPatterns;
+    sessionData.botWinTimer = null;
+
     await query(
       "UPDATE game_sessions SET status = 'active', started_at = NOW(), updated_at = NOW() WHERE id = $1",
       [session.id]
@@ -524,6 +871,47 @@ class GameManager {
           called_count: callingIndex,
           called_numbers: session.called_numbers,
         });
+
+        // Auto-claim Bingo for demo players when one completes a winning pattern
+        if (
+          !sessionData.winnerDeclared &&
+          !sessionData.botWinTimer &&
+          sessionData.botCards &&
+          sessionData.botCards.length > 0
+        ) {
+          for (const botCard of sessionData.botCards) {
+            const winCheck = validateWin(
+              botCard.card_numbers,
+              session.called_numbers,
+              sessionData.winningPatterns
+            );
+            if (winCheck.isWinner) {
+              const winDelayMs = Math.min(1800, Math.max(500, Math.floor(intervalMs * 0.5)));
+              const winCalledCount = callingIndex;
+              sessionData.botWinTimer = setTimeout(() => {
+                sessionData.botWinTimer = null;
+                if (
+                  !this.activeSessions.has(session.id) ||
+                  sessionData.winnerDeclared ||
+                  session.status !== 'active'
+                ) {
+                  return;
+                }
+                this.declareWinner({
+                  sessionId: session.id,
+                  userId: botCard.user_id,
+                  cardId: botCard.card_id,
+                  pattern: winCheck.pattern,
+                  calledCount: winCalledCount,
+                  commissionPercent: parseFloat(room.platform_commission_percent ?? 15),
+                }).catch((err) => {
+                  console.error(`Bot winner declaration error for session ${session.id}:`, err.message);
+                });
+              }, winDelayMs);
+              break;
+            }
+          }
+        }
       } catch (err) {
         console.error(`Number calling error for session ${session.id}:`, err.message);
       }
@@ -602,11 +990,16 @@ class GameManager {
     if (!sessionData || sessionData.winnerDeclared) return false;
 
     sessionData.winnerDeclared = true;
-    const { session, callingInterval, ticker } = sessionData;
+    const { session, callingInterval, ticker, botWinTimer } = sessionData;
 
     if (callingInterval) clearInterval(callingInterval);
     if (ticker) clearInterval(ticker);
+    if (botWinTimer) {
+      clearTimeout(botWinTimer);
+      sessionData.botWinTimer = null;
+    }
 
+    const isBotWinner = this.botUserIds.has(userId);
     let prizeAmount = 0;
     let committed = false;
 
@@ -631,42 +1024,46 @@ class GameManager {
         const liveSession = sessionRes.rows[0];
         prizeAmount = parseFloat(liveSession.winner_prize);
         const commissionAmount = parseFloat(liveSession.platform_commission || 0);
-        const isDemo = liveSession.is_demo;
+        const isDemo = Boolean(liveSession.is_demo || isBotWinner);
 
-        // Credit winner
-        const tx = await creditWallet(client, {
-          userId,
-          amount: prizeAmount,
-          type: 'prize_win',
-          referenceId: sessionId,
-          referenceType: 'game_session',
-          description: `Bingo prize – ${pattern} – ${liveSession.session_code}`,
-          isDemo,
-        });
-
-        // Credit platform commission to superadmin/owner wallet
+        let tx = { transactionId: null };
         let commissionTxId = null;
-        if (commissionAmount > 0) {
-          const ownerRes = await client.query(
-            `SELECT u.id
-             FROM users u
-             JOIN wallets w ON w.user_id = u.id
-             WHERE u.role IN ('superadmin', 'admin') AND u.account_status = 'active'
-             ORDER BY CASE WHEN u.role = 'superadmin' THEN 0 ELSE 1 END, u.created_at ASC
-             LIMIT 1`
-          );
 
-          if (ownerRes.rows.length > 0) {
-            const ownerTx = await creditWallet(client, {
-              userId: ownerRes.rows[0].id,
-              amount: commissionAmount,
-              type: 'platform_commission',
-              referenceId: sessionId,
-              referenceType: 'game_session',
-              description: `Platform commission (${commissionPercent}%) – ${liveSession.session_code}`,
-              isDemo,
-            });
-            commissionTxId = ownerTx.transactionId;
+        if (!isBotWinner) {
+          // Credit real winner
+          tx = await creditWallet(client, {
+            userId,
+            amount: prizeAmount,
+            type: 'prize_win',
+            referenceId: sessionId,
+            referenceType: 'game_session',
+            description: `Bingo prize – ${pattern} – ${liveSession.session_code}`,
+            isDemo: liveSession.is_demo,
+          });
+
+          // Credit platform commission to superadmin/owner wallet
+          if (commissionAmount > 0) {
+            const ownerRes = await client.query(
+              `SELECT u.id
+               FROM users u
+               JOIN wallets w ON w.user_id = u.id
+               WHERE u.role IN ('superadmin', 'admin') AND u.account_status = 'active'
+               ORDER BY CASE WHEN u.role = 'superadmin' THEN 0 ELSE 1 END, u.created_at ASC
+               LIMIT 1`
+            );
+
+            if (ownerRes.rows.length > 0) {
+              const ownerTx = await creditWallet(client, {
+                userId: ownerRes.rows[0].id,
+                amount: commissionAmount,
+                type: 'platform_commission',
+                referenceId: sessionId,
+                referenceType: 'game_session',
+                description: `Platform commission (${commissionPercent}%) – ${liveSession.session_code}`,
+                isDemo: liveSession.is_demo,
+              });
+              commissionTxId = ownerTx.transactionId;
+            }
           }
         }
 
@@ -702,35 +1099,38 @@ class GameManager {
         await client.query(
           `INSERT INTO prize_distributions (session_id, total_entry_fees, platform_commission_percent,
             platform_commission_amount, prize_pool, winners_count, prize_per_winner, is_distributed, distributed_at)
-           VALUES ($1, $2, $3, $4, $5, 1, $6, true, NOW())`,
+           VALUES ($1, $2, $3, $4, $5, 1, $6, $7, NOW())`,
           [
             sessionId,
             liveSession.total_prize_pool,
             commissionPercent,
-            liveSession.platform_commission,
+            isBotWinner ? 0 : liveSession.platform_commission,
             liveSession.winner_prize,
             prizeAmount,
+            !isBotWinner,
           ]
         );
 
-        // Notify winner
-        await client.query(
-          "INSERT INTO notifications (user_id, title, message, type, metadata) VALUES ($1, 'You Won! 🎉', $2, 'success', $3)",
-          [userId, `Congratulations! You won ${prizeAmount} ETB with a ${pattern} pattern!`,
-           JSON.stringify({ session_id: sessionId, prize: prizeAmount })]
-        );
+        if (!isBotWinner) {
+          // Notify real winner
+          await client.query(
+            "INSERT INTO notifications (user_id, title, message, type, metadata) VALUES ($1, 'You Won! 🎉', $2, 'success', $3)",
+            [userId, `Congratulations! You won ${prizeAmount} ETB with a ${pattern} pattern!`,
+             JSON.stringify({ session_id: sessionId, prize: prizeAmount })]
+          );
 
-        // Audit
-        await client.query(
-          "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata) VALUES ($1, 'bingo_winner', 'game_session', $2, $3)",
-          [userId, sessionId, JSON.stringify({
-            prize: prizeAmount,
-            platform_commission: commissionAmount,
-            commission_transaction_id: commissionTxId,
-            pattern,
-            called_count: calledCount,
-          })]
-        );
+          // Audit
+          await client.query(
+            "INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata) VALUES ($1, 'bingo_winner', 'game_session', $2, $3)",
+            [userId, sessionId, JSON.stringify({
+              prize: prizeAmount,
+              platform_commission: commissionAmount,
+              commission_transaction_id: commissionTxId,
+              pattern,
+              called_count: calledCount,
+            })]
+          );
+        }
 
         committed = true;
       });
@@ -765,6 +1165,7 @@ class GameManager {
 
     this.activeSessions.delete(sessionId);
     await this.pruneOldCalledNumbers();
+    this.scheduleRoomBotReseed(session.room_id, 4000);
     return true;
   }
 
@@ -794,6 +1195,12 @@ class GameManager {
    * End a game with no winner.
    */
   async endGame(session, reason) {
+    const activeData = this.activeSessions.get(session.id);
+    if (activeData?.botWinTimer) {
+      clearTimeout(activeData.botWinTimer);
+      activeData.botWinTimer = null;
+    }
+
     session.status = 'completed';
     const startTime = session.started_at ? new Date(session.started_at) : new Date();
     const duration = Math.max(0, Math.floor((Date.now() - startTime.getTime()) / 1000));
@@ -811,6 +1218,7 @@ class GameManager {
       );
 
       for (const p of participants.rows) {
+        if (this.botUserIds.has(p.user_id)) continue;
         await withTransaction(async (client) => {
           await creditWallet(client, {
             userId: p.user_id,
@@ -832,6 +1240,7 @@ class GameManager {
 
     this.activeSessions.delete(session.id);
     await this.pruneOldCalledNumbers();
+    this.scheduleRoomBotReseed(session.room_id, 4000);
   }
 
   /**

@@ -64,7 +64,8 @@ const io = new Server(server, {
   pingInterval: 25000,
 });
 
-const { kenoManager } = initializeSocket(io);
+const { gameManager, kenoManager } = initializeSocket(io);
+app.set('gameManager', gameManager);
 app.set('kenoManager', kenoManager);
 
 // =============================================
