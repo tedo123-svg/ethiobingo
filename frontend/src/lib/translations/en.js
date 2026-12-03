@@ -177,6 +177,7 @@ const en = {
     drawingInProgress: 'Drawing in Progress…',
     allTab: 'All',
     myTicketsTab: 'My Tickets',
+    myTicket: 'My Ticket',
     paytableTab: 'Paytable',
     noRoundTickets: 'No tickets placed in this round yet.',
     noMyTickets: 'You have no Keno tickets yet.',

@@ -102,15 +102,17 @@ function KenoBall({ number, isHit = false, large = false }) {
       animate={{ scale: 1, y: 0, opacity: 1 }}
       exit={large ? { scale: 0.65, opacity: 0, transition: { duration: 0.12 } } : undefined}
       transition={large ? { type: 'spring', stiffness: 380, damping: 22 } : { duration: 0.25 }}
-      className={`rounded-full flex items-center justify-center font-black text-white select-none relative ${
-        large ? 'w-14 h-14 text-xl' : 'w-8 h-8 sm:w-9 sm:h-9 text-xs sm:text-sm'
+      className={`rounded-full flex items-center justify-center font-black select-none relative ${
+        large ? 'w-16 h-16 text-2xl' : 'w-8 h-8 sm:w-9 sm:h-9 text-xs sm:text-sm'
       } ${
         isHit
-          ? 'bg-[radial-gradient(circle_at_30%_28%,#4ade80,#15803d_68%,#052e16)] ring-2 ring-emerald-300 shadow-[0_0_18px_rgba(74,222,128,0.65)]'
-          : 'bg-[radial-gradient(circle_at_30%_28%,#475569,#16222f_68%,#070d14)] border border-slate-500/40 shadow-[0_4px_12px_rgba(0,0,0,0.6)]'
+          ? 'bg-[radial-gradient(circle_at_30%_28%,#4ade80,#15803d_68%,#052e16)] text-white ring-2 ring-emerald-300 shadow-[0_0_20px_rgba(74,222,128,0.7)]'
+          : large
+            ? 'bg-[radial-gradient(circle_at_30%_28%,#255c44,#0f2a20_68%,#06130e)] text-[#4ade80] ring-1 ring-[#49b675]/60 shadow-[0_0_18px_rgba(73,182,117,0.35)]'
+            : 'bg-[radial-gradient(circle_at_30%_28%,#475569,#16222f_68%,#070d14)] text-white border border-slate-500/40 shadow-[0_4px_12px_rgba(0,0,0,0.6)]'
       }`}
     >
-      <span className="absolute top-1 left-2 w-2 h-1 rounded-full bg-white/30 pointer-events-none" />
+      <span className="absolute top-1.5 left-2.5 w-2.5 h-1 rounded-full bg-white/30 pointer-events-none" />
       {number}
     </motion.div>
   );
@@ -198,41 +200,77 @@ const KenoTicketFeed = memo(function KenoTicketFeed({
   drawnSet,
   currentRoundId,
   playerId,
+  expanded = false,
   t,
 }) {
+  const myCurrentRoundTickets = useMemo(
+    () => myTickets.filter((ticket) => ticket.round_id === currentRoundId),
+    [myTickets, currentRoundId]
+  );
+  const myCurrentIds = useMemo(
+    () => new Set(myCurrentRoundTickets.map((ticket) => ticket.id)),
+    [myCurrentRoundTickets]
+  );
+  const orderedMyTickets = useMemo(() => {
+    const others = myTickets.filter((ticket) => ticket.round_id !== currentRoundId);
+    return [...myCurrentRoundTickets, ...others].slice(0, 15);
+  }, [myTickets, myCurrentRoundTickets, currentRoundId]);
+
+  const myLabelCount = myCurrentRoundTickets.length;
+
   return (
-    <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+    <div className={`space-y-2 overflow-y-auto pr-1 ${expanded ? 'max-h-[56vh] lg:max-h-[340px]' : 'max-h-[340px]'}`}>
       {feedTab === 'all' && (
-        liveTickets.length === 0 ? (
+        myCurrentRoundTickets.length === 0 && liveTickets.length === 0 ? (
           <p className="text-xs text-gray-500 text-center py-6">{t('keno.noRoundTickets')}</p>
         ) : (
-          liveTickets.map((ticket) => (
-            <TicketCard
-              key={ticket.id}
-              ticket={ticket}
-              playerLabel={ticket.player_label}
-              drawnSet={drawnSet}
-              isCurrentRound={ticket.round_id === currentRoundId}
-              t={t}
-            />
-          ))
+          <>
+            {myCurrentRoundTickets.map((ticket, idx) => (
+              <TicketCard
+                key={ticket.id}
+                ticket={ticket}
+                playerLabel={`${myLabelCount - idx} ${t('keno.myTicket')}`}
+                drawnSet={drawnSet}
+                isCurrentRound={true}
+                t={t}
+              />
+            ))}
+            {liveTickets
+              .filter((ticket) => !myCurrentIds.has(ticket.id))
+              .map((ticket) => (
+                <TicketCard
+                  key={ticket.id}
+                  ticket={ticket}
+                  playerLabel={ticket.player_label}
+                  drawnSet={drawnSet}
+                  isCurrentRound={ticket.round_id === currentRoundId}
+                  t={t}
+                />
+              ))}
+          </>
         )
       )}
 
       {feedTab === 'my' && (
-        myTickets.length === 0 ? (
+        orderedMyTickets.length === 0 ? (
           <p className="text-xs text-gray-500 text-center py-6">{t('keno.noMyTickets')}</p>
         ) : (
-          myTickets.slice(0, 12).map((ticket) => (
-            <TicketCard
-              key={ticket.id}
-              ticket={ticket}
-              playerLabel={playerId}
-              drawnSet={drawnSet}
-              isCurrentRound={ticket.round_id === currentRoundId}
-              t={t}
-            />
-          ))
+          orderedMyTickets.map((ticket, idx) => {
+            const isCurr = ticket.round_id === currentRoundId;
+            const label = isCurr
+              ? `${myLabelCount - idx} ${t('keno.myTicket')}`
+              : (ticket.round_number ? `${playerId} · #${ticket.round_number}` : playerId);
+            return (
+              <TicketCard
+                key={ticket.id}
+                ticket={ticket}
+                playerLabel={label}
+                drawnSet={drawnSet}
+                isCurrentRound={isCurr}
+                t={t}
+              />
+            );
+          })
         )
       )}
 
@@ -509,6 +547,10 @@ export default function KenoPage() {
     if (data.leaders) setLeaders(data.leaders);
     if (data.paytable) setPaytable(data.paytable);
     if (data.limits) setLimits(data.limits);
+    if (data.currentRound?.status === 'drawing') {
+      setMobileTab('game');
+      setFeedTab((prev) => (prev === 'paytable' ? 'paytable' : 'my'));
+    }
   }, []);
 
   // Reveal queued balls strictly one by one even if socket frames arrive in bursts
@@ -558,6 +600,8 @@ export default function KenoPage() {
     const onDrawingStarted = (data) => {
       setTargetNumbers([]);
       setRevealedNumbers([]);
+      setMobileTab('game');
+      setFeedTab((prev) => (prev === 'paytable' ? 'paytable' : 'my'));
       setCurrentRound((prev) => prev ? {
         ...prev,
         id: data.roundId,
@@ -646,6 +690,16 @@ export default function KenoPage() {
 
   const isAdmin = user && ['admin', 'superadmin'].includes(user.role);
   const selectedSet = useMemo(() => new Set(selectedNumbers), [selectedNumbers]);
+  const myRoundNumbersSet = useMemo(() => {
+    if (!currentRound?.id) return EMPTY_SET;
+    const s = new Set();
+    for (const ticket of myTickets) {
+      if (ticket.round_id === currentRound.id) {
+        for (const n of (ticket.selected_numbers || [])) s.add(n);
+      }
+    }
+    return s;
+  }, [myTickets, currentRound?.id]);
 
   // Only shade/display numbers drawn in the active draw/completed pause; reset cleanly for new betting round
   const displayBalls = revealedNumbers;
@@ -834,6 +888,7 @@ export default function KenoPage() {
   const numericStake = Number.isFinite(parseFloat(stake)) ? Math.max(0, parseFloat(stake)) : 0;
   const maxMultiplier = Object.values(activePaytable).reduce((max, m) => Math.max(max, m), 0);
   const isDrawing = currentRound?.status === 'drawing' || revealedNumbers.length < targetNumbers.length;
+  const isDrawView = isDrawing || currentRound?.status === 'drawing' || currentRound?.status === 'completed';
   const latestBall = isDrawing && revealedNumbers.length > 0 ? revealedNumbers[revealedNumbers.length - 1] : null;
   const trailBalls = isDrawing && revealedNumbers.length > 0 ? revealedNumbers.slice(0, -1) : displayBalls;
 
@@ -1226,14 +1281,12 @@ export default function KenoPage() {
 
           {/* ═════════ CENTER PANEL: FastKeno Stage + 1–80 Board ═════════ */}
           <section className="lg:col-span-6 lg:bg-[#121c1e]/95 lg:border lg:border-[#243438] lg:rounded-2xl overflow-hidden lg:shadow-xl order-1 lg:order-2">
-            {/* Phone Centered Digital Clock */}
-            <div className="lg:hidden text-center font-mono font-bold text-lg text-white tracking-[0.14em] py-1">
-              {isDrawing
-                ? `${String(revealedNumbers.length).padStart(2, '0')} / 20`
-                : currentRound?.status === 'betting'
-                  ? <KenoCountdownValue socket={socket} roundId={currentRound?.id} initialSeconds={initialCountdown} spaced />
-                  : '20 / 20'}
-            </div>
+            {/* Phone Centered Digital Clock (hidden during live 20s draw when count moves inside radar corner) */}
+            {!isDrawView && (
+              <div className="lg:hidden text-center font-mono font-bold text-lg text-white tracking-[0.14em] py-1">
+                <KenoCountdownValue socket={socket} roundId={currentRound?.id} initialSeconds={initialCountdown} spaced />
+              </div>
+            )}
 
             {/* Top Draw Stage with Emerald Sonar Rings */}
             <div
@@ -1250,15 +1303,21 @@ export default function KenoPage() {
                 <div className="w-72 h-72 rounded-full border border-emerald-400/15 absolute" />
               </div>
 
-              {/* Phone help (?) icon in top-right */}
-              <button
-                type="button"
-                onClick={() => setShowHelpModal(true)}
-                className="lg:hidden absolute top-2.5 right-3 z-20 text-[#52c97e] hover:text-white font-black text-sm w-6 h-6 flex items-center justify-center"
-                aria-label="Paytable"
-              >
-                ?
-              </button>
+              {/* Phone top-right: 07 / 20 counter during draw, or ? paytable icon while betting */}
+              {isDrawView ? (
+                <div className="lg:hidden absolute top-2.5 right-3 z-20 font-mono font-black text-base text-white tracking-wider">
+                  {String(revealedNumbers.length).padStart(2, '0')} / 20
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowHelpModal(true)}
+                  className="lg:hidden absolute top-2.5 right-3 z-20 text-[#52c97e] hover:text-white font-black text-sm w-6 h-6 flex items-center justify-center"
+                  aria-label="Paytable"
+                >
+                  ?
+                </button>
+              )}
 
               {/* Desktop Logo + Counter Row */}
               <div className="hidden lg:flex relative z-10 items-center justify-between mb-4">
@@ -1298,7 +1357,12 @@ export default function KenoPage() {
                 <div className="flex items-center justify-center">
                   <AnimatePresence mode="wait">
                     {latestBall !== null && (
-                      <KenoBall key={latestBall} number={latestBall} isHit={selectedSet.has(latestBall)} large />
+                      <KenoBall
+                        key={latestBall}
+                        number={latestBall}
+                        isHit={myRoundNumbersSet.has(latestBall) || selectedSet.has(latestBall)}
+                        large
+                      />
                     )}
                   </AnimatePresence>
                 </div>
@@ -1306,7 +1370,11 @@ export default function KenoPage() {
                 {trailBalls.length > 0 ? (
                   <div className="grid grid-cols-10 gap-1 sm:gap-2">
                     {trailBalls.map((num) => (
-                      <KenoBall key={num} number={num} isHit={selectedSet.has(num)} />
+                      <KenoBall
+                        key={num}
+                        number={num}
+                        isHit={myRoundNumbersSet.has(num) || selectedSet.has(num)}
+                      />
                     ))}
                   </div>
                 ) : (
@@ -1345,14 +1413,14 @@ export default function KenoPage() {
               </div>
             </div>
 
-            {/* 1–80 Number Board (10 columns × 8 rows) */}
-            <div className="p-1 sm:p-2 lg:p-4 bg-transparent lg:bg-[#111a1c]">
+            {/* 1–80 Number Board (10 columns × 8 rows) — hidden on phone during live 20s draw */}
+            <div className={`${isDrawView ? 'hidden lg:block ' : ''}p-1 sm:p-2 lg:p-4 bg-transparent lg:bg-[#111a1c]`}>
               <div className="grid grid-cols-10 gap-1">
                 {BOARD_NUMBERS.map((num) => (
                   <KenoBoardCell
                     key={num}
                     num={num}
-                    isSelected={selectedSet.has(num)}
+                    isSelected={selectedSet.has(num) || (isDrawView && myRoundNumbersSet.has(num))}
                     isDrawn={drawnSet.has(num)}
                     isHot={hotSet.has(num)}
                     isCold={coldSet.has(num)}
@@ -1387,150 +1455,154 @@ export default function KenoPage() {
 
             {/* ═════════ PHONE-EXACT BET STEPPER + BET BUTTON + 5-TAB BAR ═════════ */}
             <div className="lg:hidden mt-2 space-y-2.5">
-              {/* Stepper row: -  20  +  |  X2  |  MAX */}
-              <div className="bg-[#0e1719] border border-[#1a292d] rounded-xl px-2 py-1.5 flex items-center justify-between gap-1.5">
-                <div className="flex items-center flex-1 justify-between">
-                  <button
-                    type="button"
-                    onClick={() => stepStake(-10)}
-                    className="w-10 h-9 rounded-lg flex items-center justify-center text-2xl font-bold text-gray-300 active:scale-90"
-                    aria-label="Decrease stake"
-                  >
-                    −
-                  </button>
-                  <input
-                    type="number"
-                    min={limits.minStake}
-                    max={limits.maxStake}
-                    value={stake}
-                    onChange={(e) => setStake(e.target.value)}
-                    className="w-20 text-center bg-transparent text-lg font-black text-white outline-none"
-                    aria-label="Stake amount"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => stepStake(10)}
-                    className="w-10 h-9 rounded-lg flex items-center justify-center text-2xl font-bold text-gray-300 active:scale-90"
-                    aria-label="Increase stake"
-                  >
-                    +
-                  </button>
-                </div>
+              {!isDrawView && (
+                <>
+                  {/* Stepper row: -  20  +  |  X2  |  MAX */}
+                  <div className="bg-[#0e1719] border border-[#1a292d] rounded-xl px-2 py-1.5 flex items-center justify-between gap-1.5">
+                    <div className="flex items-center flex-1 justify-between">
+                      <button
+                        type="button"
+                        onClick={() => stepStake(-10)}
+                        className="w-10 h-9 rounded-lg flex items-center justify-center text-2xl font-bold text-gray-300 active:scale-90"
+                        aria-label="Decrease stake"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min={limits.minStake}
+                        max={limits.maxStake}
+                        value={stake}
+                        onChange={(e) => setStake(e.target.value)}
+                        className="w-20 text-center bg-transparent text-lg font-black text-white outline-none"
+                        aria-label="Stake amount"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => stepStake(10)}
+                        className="w-10 h-9 rounded-lg flex items-center justify-center text-2xl font-bold text-gray-300 active:scale-90"
+                        aria-label="Increase stake"
+                      >
+                        +
+                      </button>
+                    </div>
 
-                <span className="w-px h-7 bg-[#1d2e32]" />
+                    <span className="w-px h-7 bg-[#1d2e32]" />
 
-                <button
-                  type="button"
-                  onClick={doubleStake}
-                  className="px-3.5 py-2 rounded-lg text-xs font-black text-white hover:bg-[#172528] active:scale-95"
-                >
-                  X2
-                </button>
-                <span className="w-px h-7 bg-[#1d2e32]" />
-                <button
-                  type="button"
-                  onClick={setMaxStake}
-                  className="px-3.5 py-2 rounded-lg text-xs font-black text-[#49b675] hover:bg-[#172528] active:scale-95"
-                >
-                  {t('keno.maxBtn')}
-                </button>
-              </div>
-
-              {/* Compact spot/quick-pick/queue helper line */}
-              <div className="flex items-center justify-between px-1 text-[11px] text-gray-400">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-gray-200">{spots}/{limits.maxSpots}</span>
-                  <button
-                    type="button"
-                    onClick={handleQuickPick}
-                    className="text-[#52c97e] font-bold flex items-center gap-1"
-                  >
-                    <FaRandom size={10} /> {t('keno.pick')}
-                  </button>
-                  {spots > 0 && (
                     <button
                       type="button"
-                      onClick={() => setSelectedNumbers([])}
-                      className="text-gray-400 hover:text-red-400 flex items-center gap-1"
+                      onClick={doubleStake}
+                      className="px-3.5 py-2 rounded-lg text-xs font-black text-white hover:bg-[#172528] active:scale-95"
                     >
-                      <FaTrash size={10} />
+                      X2
                     </button>
-                  )}
-                </div>
-                <div className="flex items-center gap-3">
-                  <label className="flex items-center gap-1 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={keepNumbers}
-                      onChange={(e) => setKeepNumbers(e.target.checked)}
-                      className="accent-[#49b675]"
-                    />
-                    <span>{t('keno.keepNumbers')}</span>
-                  </label>
-                  {spots > 0 && (
+                    <span className="w-px h-7 bg-[#1d2e32]" />
                     <button
                       type="button"
-                      disabled={isAdmin || queuedTickets.length >= 20}
-                      onClick={handleAddToQueue}
-                      className="text-[#6ee7a0] font-bold disabled:opacity-40"
+                      onClick={setMaxStake}
+                      className="px-3.5 py-2 rounded-lg text-xs font-black text-[#49b675] hover:bg-[#172528] active:scale-95"
                     >
-                      {t('keno.addQueue')}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Full-width BET button */}
-              <button
-                type="button"
-                disabled={placing || isAdmin || currentRound?.status !== 'betting' || (spots === 0 && queuedTickets.length === 0)}
-                onClick={spots === 0 && queuedTickets.length > 0 ? handlePlaceQueue : handlePlaceBet}
-                className={`w-full py-3.5 rounded-xl font-black text-lg tracking-wider transition-colors ${
-                  spots > 0 && currentRound?.status === 'betting' && !isAdmin
-                    ? 'bg-[#49b675] hover:bg-[#3ca366] text-white'
-                    : 'bg-[#152d1f] text-gray-200 opacity-85'
-                } disabled:cursor-not-allowed`}
-              >
-                {currentRound?.status !== 'betting'
-                  ? t('keno.drawingInProgress')
-                  : placing
-                    ? t('keno.placingTicket')
-                    : spots === 0 && queuedTickets.length > 0
-                      ? `${t('keno.placeAll')} (${queuedTickets.length})`
-                      : t('keno.betBtn')}
-              </button>
-
-              {/* Queued tickets chip box on mobile */}
-              {queuedTickets.length > 0 && (
-                <div className="bg-[#0e1618] border border-[#24383c] rounded-xl p-2.5 space-y-2">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-bold text-[#6ee7a0]">{t('keno.queued')} ({queuedTickets.length})</span>
-                    <button type="button" onClick={() => setQueuedTickets([])} className="text-gray-400 hover:text-red-400 font-semibold">
-                      {t('keno.clearQueue')}
+                      {t('keno.maxBtn')}
                     </button>
                   </div>
-                  <div className="space-y-1 max-h-24 overflow-y-auto">
-                    {queuedTickets.map((item) => (
-                      <div key={item.id} className="flex items-center justify-between gap-2 text-[11px] bg-[#162225] rounded px-2 py-1">
-                        <span className="text-gray-200 font-mono truncate">{item.numbers.join(', ')}</span>
-                        <div className="flex items-center gap-2 flex-shrink-0">
-                          <span className="text-[#52c97e] font-bold">{item.stake}</span>
-                          <button type="button" onClick={() => handleRemoveFromQueue(item.id)} className="text-gray-400 hover:text-red-400 font-bold">×</button>
-                        </div>
+
+                  {/* Compact spot/quick-pick/queue helper line */}
+                  <div className="flex items-center justify-between px-1 text-[11px] text-gray-400">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-gray-200">{spots}/{limits.maxSpots}</span>
+                      <button
+                        type="button"
+                        onClick={handleQuickPick}
+                        className="text-[#52c97e] font-bold flex items-center gap-1"
+                      >
+                        <FaRandom size={10} /> {t('keno.pick')}
+                      </button>
+                      {spots > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedNumbers([])}
+                          className="text-gray-400 hover:text-red-400 flex items-center gap-1"
+                        >
+                          <FaTrash size={10} />
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <label className="flex items-center gap-1 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={keepNumbers}
+                          onChange={(e) => setKeepNumbers(e.target.checked)}
+                          className="accent-[#49b675]"
+                        />
+                        <span>{t('keno.keepNumbers')}</span>
+                      </label>
+                      {spots > 0 && (
+                        <button
+                          type="button"
+                          disabled={isAdmin || queuedTickets.length >= 20}
+                          onClick={handleAddToQueue}
+                          className="text-[#6ee7a0] font-bold disabled:opacity-40"
+                        >
+                          {t('keno.addQueue')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Full-width BET button */}
+                  <button
+                    type="button"
+                    disabled={placing || isAdmin || currentRound?.status !== 'betting' || (spots === 0 && queuedTickets.length === 0)}
+                    onClick={spots === 0 && queuedTickets.length > 0 ? handlePlaceQueue : handlePlaceBet}
+                    className={`w-full py-3.5 rounded-xl font-black text-lg tracking-wider transition-colors ${
+                      spots > 0 && currentRound?.status === 'betting' && !isAdmin
+                        ? 'bg-[#49b675] hover:bg-[#3ca366] text-white'
+                        : 'bg-[#152d1f] text-gray-200 opacity-85'
+                    } disabled:cursor-not-allowed`}
+                  >
+                    {currentRound?.status !== 'betting'
+                      ? t('keno.drawingInProgress')
+                      : placing
+                        ? t('keno.placingTicket')
+                        : spots === 0 && queuedTickets.length > 0
+                          ? `${t('keno.placeAll')} (${queuedTickets.length})`
+                          : t('keno.betBtn')}
+                  </button>
+
+                  {/* Queued tickets chip box on mobile */}
+                  {queuedTickets.length > 0 && (
+                    <div className="bg-[#0e1618] border border-[#24383c] rounded-xl p-2.5 space-y-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-[#6ee7a0]">{t('keno.queued')} ({queuedTickets.length})</span>
+                        <button type="button" onClick={() => setQueuedTickets([])} className="text-gray-400 hover:text-red-400 font-semibold">
+                          {t('keno.clearQueue')}
+                        </button>
                       </div>
-                    ))}
-                  </div>
-                  {spots > 0 && (
-                    <button
-                      type="button"
-                      disabled={placing || isAdmin || currentRound?.status !== 'betting'}
-                      onClick={handlePlaceQueue}
-                      className="w-full py-2 rounded-lg bg-emerald-600 text-white font-black text-xs disabled:opacity-40"
-                    >
-                      {t('keno.placeAll')} ({queuedTickets.length}) · {queuedTickets.reduce((s, item) => s + item.stake, 0).toFixed(0)} {t('etb')}
-                    </button>
+                      <div className="space-y-1 max-h-24 overflow-y-auto">
+                        {queuedTickets.map((item) => (
+                          <div key={item.id} className="flex items-center justify-between gap-2 text-[11px] bg-[#162225] rounded px-2 py-1">
+                            <span className="text-gray-200 font-mono truncate">{item.numbers.join(', ')}</span>
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                              <span className="text-[#52c97e] font-bold">{item.stake}</span>
+                              <button type="button" onClick={() => handleRemoveFromQueue(item.id)} className="text-gray-400 hover:text-red-400 font-bold">×</button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {spots > 0 && (
+                        <button
+                          type="button"
+                          disabled={placing || isAdmin || currentRound?.status !== 'betting'}
+                          onClick={handlePlaceQueue}
+                          className="w-full py-2 rounded-lg bg-emerald-600 text-white font-black text-xs disabled:opacity-40"
+                        >
+                          {t('keno.placeAll')} ({queuedTickets.length}) · {queuedTickets.reduce((s, item) => s + item.stake, 0).toFixed(0)} {t('etb')}
+                        </button>
+                      )}
+                    </div>
                   )}
-                </div>
+                </>
               )}
 
               {/* Single-row 5-tab bar: GAME | HISTORY | RESULTS | STATISTICS | CROWN */}
@@ -1617,6 +1689,7 @@ export default function KenoPage() {
                       drawnSet={drawnSet}
                       currentRoundId={currentRound?.id}
                       playerId={user.player_id}
+                      expanded={isDrawView}
                       t={t}
                     />
                   </div>

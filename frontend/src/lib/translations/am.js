@@ -177,6 +177,7 @@ const am = {
     drawingInProgress: 'ዕጣ በመውጣት ላይ…',
     allTab: 'ሁሉም',
     myTicketsTab: 'የእኔ ትኬቶች',
+    myTicket: 'የእኔ ትኬት',
     paytableTab: 'የክፍያ ሰንጠረዥ',
     noRoundTickets: 'በዚህ ዙር ገና ትኬት አልተቆረጠም።',
     noMyTickets: 'ገና የኬኖ ትኬቶች የሉዎትም።',
