@@ -6,7 +6,6 @@ import {
   FaUsers, FaTrophy, FaRobot, FaHandPointer,
   FaComments, FaArrowLeft
 } from 'react-icons/fa';
-import toast from 'react-hot-toast';
 import useAuthStore from '../../../store/authStore';
 import useGameStore from '../../../store/gameStore';
 import { useSocket } from '../../../hooks/useSocket';
@@ -102,6 +101,7 @@ function checkWin(card, markedNumbers) {
   }
   if ([0,1,2,3,4].every(i => grid[i][i])) return true;
   if ([0,1,2,3,4].every(i => grid[4-i][i])) return true;
+  if (grid[0][0] && grid[4][0] && grid[0][4] && grid[4][4]) return true;
   return false;
 }
 
@@ -206,7 +206,6 @@ export default function ActiveGamePage() {
       socket.emit('toggle_auto_mark', { session_id: currentSession, enabled: isAuto });
     }
     useGameStore.setState({ autoMark: isAuto });
-    toast(isAuto ? '🤖 Auto mode — system plays for you' : '👆 Manual mode — tap numbers yourself', { duration: 2500 });
   };
 
   const sendChat = () => {

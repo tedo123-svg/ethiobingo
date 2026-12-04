@@ -11,7 +11,7 @@ import api from '../../../lib/api';
 import { useLanguage } from '../../../lib/LanguageContext';
 
 const MAX_CARDS = 3;
-const CARD_NUMBERS = Array.from({ length: 80 }, (_, i) => i + 1);
+const CARD_NUMBERS = Array.from({ length: 200 }, (_, i) => i + 1);
 
 const tierBorder = { bronze: 'border-amber-600', silver: 'border-gray-400', gold: 'border-yellow-400', diamond: 'border-cyan-400' };
 const tierGlow   = { bronze: 'shadow-[0_0_20px_rgba(180,83,9,0.4)]', silver: 'shadow-[0_0_20px_rgba(156,163,175,0.4)]', gold: 'shadow-gold', diamond: 'shadow-[0_0_20px_rgba(6,182,212,0.4)]' };

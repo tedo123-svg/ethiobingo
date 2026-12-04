@@ -155,7 +155,7 @@ class GameManager {
     );
 
     const availableCards = [];
-    for (let c = 1; c <= 80; c++) {
+    for (let c = 1; c <= 200; c++) {
       if (!takenCards.has(c)) availableCards.push(c);
     }
     for (let i = availableCards.length - 1; i > 0; i--) {
@@ -377,7 +377,7 @@ class GameManager {
 
   /**
    * Player requests to join a room.
-   * cardNumber: 1–80, chosen by the player to identify their card.
+   * cardNumber: 1–200, chosen by the player to identify their card.
    */
   async joinRoom(socket, { roomId, userId, cardNumber }) {
     try {
@@ -452,8 +452,8 @@ class GameManager {
         }
         // Check the requested card isn't already taken
         const cardNum = parseInt(cardNumber, 10);
-        if (!Number.isInteger(cardNum) || cardNum < 1 || cardNum > 80) {
-          return socket.emit('error', { message: 'Please select a card number between 1 and 80.' });
+        if (!Number.isInteger(cardNum) || cardNum < 1 || cardNum > 200) {
+          return socket.emit('error', { message: 'Please select a card number between 1 and 200.' });
         }
         const cardTakenCheck = await query(
           'SELECT id FROM game_participants WHERE session_id = $1 AND card_number = $2',
@@ -542,10 +542,10 @@ class GameManager {
         return;
       }
 
-      // Validate card number (1–80)
+      // Validate card number (1–200)
       const cardNum = parseInt(cardNumber, 10);
-      if (!Number.isInteger(cardNum) || cardNum < 1 || cardNum > 80) {
-        return socket.emit('error', { message: 'Please select a card number between 1 and 80.' });
+      if (!Number.isInteger(cardNum) || cardNum < 1 || cardNum > 200) {
+        return socket.emit('error', { message: 'Please select a card number between 1 and 200.' });
       }
 
       const card = generateBingoCard();
@@ -810,7 +810,7 @@ class GameManager {
       botCards = botCardsRes.rows;
     }
 
-    let winningPatterns = ['horizontal', 'vertical', 'diagonal', 'full_house'];
+    let winningPatterns = ['horizontal', 'vertical', 'diagonal', 'full_house', 'four_corners'];
     try {
       const parsedPatterns = Array.isArray(room.winning_patterns)
         ? room.winning_patterns
@@ -949,7 +949,7 @@ class GameManager {
 
       const calledNumbers = session.called_numbers || [];
       const roomRes = await query('SELECT winning_patterns, platform_commission_percent FROM bingo_rooms WHERE id = $1', [session.room_id]);
-      const patterns = roomRes.rows[0]?.winning_patterns || ['horizontal', 'vertical', 'diagonal', 'full_house'];
+      const patterns = roomRes.rows[0]?.winning_patterns || ['horizontal', 'vertical', 'diagonal', 'full_house', 'four_corners'];
       const commissionPercent = parseFloat(roomRes.rows[0]?.platform_commission_percent ?? 15);
 
       // Check each card for a win

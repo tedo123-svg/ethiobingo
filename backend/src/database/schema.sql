@@ -227,7 +227,7 @@ CREATE TABLE IF NOT EXISTS bingo_rooms (
     number_call_interval_seconds INTEGER DEFAULT 5,
     platform_commission_percent DECIMAL(5,2) DEFAULT 15.00,
     prize_distribution_percent DECIMAL(5,2) DEFAULT 85.00,
-    winning_patterns JSONB DEFAULT '["horizontal","vertical","diagonal","full_house"]',
+    winning_patterns JSONB DEFAULT '["horizontal","vertical","diagonal","full_house","four_corners"]',
     is_active BOOLEAN DEFAULT TRUE,
     is_demo BOOLEAN DEFAULT FALSE,
     display_color VARCHAR(20) DEFAULT '#FFD700',

@@ -1,8 +1,15 @@
 'use client';
+import { usePathname } from 'next/navigation';
 import { Toaster, ToastBar, toast } from 'react-hot-toast';
 import { FaTimes } from 'react-icons/fa';
 
 export default function CustomToaster() {
+  const pathname = usePathname();
+  const isInGame = pathname?.startsWith('/game') || pathname?.startsWith('/keno');
+
+  // Do not pop up toast notifications during Bingo or Keno gameplay
+  if (isInGame) return null;
+
   return (
     <Toaster
       position="top-right"

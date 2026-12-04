@@ -173,6 +173,8 @@ async function ensureSchema() {
       query('CREATE INDEX IF NOT EXISTS idx_sessions_room_status ON game_sessions(room_id, status, created_at DESC)'),
       query('CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC)'),
       query('CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_created ON wallet_transactions(user_id, created_at DESC)'),
+      query(`ALTER TABLE bingo_rooms ALTER COLUMN winning_patterns SET DEFAULT '["horizontal","vertical","diagonal","full_house","four_corners"]'::jsonb`),
+      query(`UPDATE bingo_rooms SET winning_patterns = winning_patterns || '["four_corners"]'::jsonb WHERE NOT (winning_patterns @> '["four_corners"]'::jsonb)`),
     ]);
   } catch (err) {
     console.warn('Startup schema check skipped:', err.message);

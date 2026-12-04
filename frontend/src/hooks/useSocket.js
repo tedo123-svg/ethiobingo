@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { io } from 'socket.io-client';
 import useAuthStore from '../store/authStore';
 import useGameStore from '../store/gameStore';
-import toast from 'react-hot-toast';
 import { getSocketUrl } from '../lib/config';
 
 // Singleton socket instance so route transitions do not drop room membership
@@ -51,9 +50,6 @@ function getOrCreateSocket(token) {
   socket.on('joined_game', (data) => {
     useGameStore.getState().joinedGame(data);
     useAuthStore.getState().refreshBalance(true);
-    if (!data.rejoined) {
-      toast.success(`Joined ${data.room_name}! Entry fee: ${data.entry_fee} ETB`);
-    }
   });
 
   socket.on('card_added', (data) => {
@@ -61,13 +57,10 @@ function getOrCreateSocket(token) {
     useAuthStore.getState().refreshBalance(true);
   });
 
-  socket.on('already_joined', () => {
-    toast('You are already in this game.');
-  });
+  socket.on('already_joined', () => {});
 
   socket.on('game_starting', (data) => {
     useGameStore.getState().gameStarting(data);
-    toast(`🎯 ${data.message}`, { duration: 4000 });
   });
 
   socket.on('countdown', (data) => {
@@ -76,7 +69,6 @@ function getOrCreateSocket(token) {
 
   socket.on('game_started', () => {
     useGameStore.getState().gameStarted();
-    toast.success('🎮 Game started! Good luck!');
   });
 
   socket.on('number_called', (data) => {
@@ -91,22 +83,18 @@ function getOrCreateSocket(token) {
     useGameStore.getState().gameOver(data);
     useAuthStore.getState().refreshBalance(true);
     if (data.winner) {
-      toast.success(`🏆 ${data.message}`, { duration: 8000 });
-    } else {
-      toast(data.message, { duration: 5000 });
+      useAuthStore.getState().fetchNotifications(true);
     }
   });
 
-  socket.on('bingo_rejected', (data) => {
-    toast.error(`❌ ${data.message}`);
-  });
+  socket.on('bingo_rejected', () => {});
 
   socket.on('chat_message', (data) => {
     useGameStore.getState().addChatMessage(data);
   });
 
   socket.on('error', (data) => {
-    toast.error(data.message || 'An error occurred');
+    console.warn('[Socket] Error:', data?.message || 'An error occurred');
   });
 
   return socket;

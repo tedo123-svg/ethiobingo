@@ -3,7 +3,6 @@ import { useEffect, useState, useMemo, useCallback, useRef, memo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
-import toast from 'react-hot-toast';
 import {
   FaPlay, FaHistory, FaCheckCircle, FaChartBar, FaCrown,
   FaRandom, FaTrash, FaShieldAlt, FaClock, FaCoins, FaBars, FaTimes
@@ -13,6 +12,7 @@ import useAuthStore from '../../store/authStore';
 import { useSocket } from '../../hooks/useSocket';
 import { useLanguage } from '../../lib/LanguageContext';
 import Navbar from '../../components/layout/Navbar';
+import NotificationBell from '../../components/layout/NotificationBell';
 import api from '../../lib/api';
 import { PageLoader } from '../../components/ui/LoadingSpinner';
 
@@ -492,7 +492,7 @@ const KenoStatsFeed = memo(function KenoStatsFeed({
 
 export default function KenoPage() {
   const router = useRouter();
-  const { user, balance, isInitialized, initialize, refreshBalance, updateBalance, logout } = useAuthStore();
+  const { user, balance, isInitialized, initialize, refreshBalance, updateBalance, fetchNotifications, logout } = useAuthStore();
   const socket = useSocket();
   const { t, lang, changeLang, languages } = useLanguage();
 
@@ -571,7 +571,7 @@ export default function KenoPage() {
         applyState(res.data.data);
       }
     } catch {
-      toast.error('Failed to load Keno state');
+      console.warn('Failed to load Keno state');
     } finally {
       setLoading(false);
     }
@@ -649,7 +649,7 @@ export default function KenoPage() {
         refreshBalance(true);
       }
       if (data.totalWon > 0) {
-        toast.success(`Keno Win! +${parseFloat(data.totalWon).toFixed(2)} ETB on Round #${data.roundNumber}`, { duration: 7000 });
+        fetchNotifications(true);
       }
       if (Array.isArray(data.tickets)) {
         setMyTickets((prev) => {
@@ -739,7 +739,6 @@ export default function KenoPage() {
       return;
     }
     if (current.length >= maxSpotsRef.current) {
-      toast.error(`Maximum ${maxSpotsRef.current} numbers per ticket`);
       return;
     }
     setSelectedNumbers((prev) => (prev.includes(num) ? prev : [...prev, num].sort((a, b) => a - b)));
@@ -756,19 +755,10 @@ export default function KenoPage() {
   }, [quickPickCount]);
 
   const handleAddToQueue = () => {
-    if (selectedNumbers.length < 1) {
-      toast.error('Pick at least 1 number.');
-      return;
-    }
+    if (selectedNumbers.length < 1) return;
     const numStake = parseFloat(stake);
-    if (!Number.isFinite(numStake) || numStake < limits.minStake || numStake > limits.maxStake) {
-      toast.error(`Stake must be between ${limits.minStake} and ${limits.maxStake} ETB.`);
-      return;
-    }
-    if (queuedTickets.length >= 20) {
-      toast.error('Maximum 20 tickets per batch.');
-      return;
-    }
+    if (!Number.isFinite(numStake) || numStake < limits.minStake || numStake > limits.maxStake) return;
+    if (queuedTickets.length >= 20) return;
     setQueuedTickets((prev) => [
       ...prev,
       { id: `${Date.now()}-${Math.random()}`, numbers: [...selectedNumbers], stake: numStake },
@@ -792,7 +782,6 @@ export default function KenoPage() {
         const data = res.data.data;
         const tickets = Array.isArray(data.tickets) ? data.tickets : (data.ticket ? [data.ticket] : []);
         const { round, balanceAfter } = data;
-        toast.success(`${tickets.length} ticket${tickets.length > 1 ? 's' : ''} placed on Round #${round.round_number}!`);
         setCurrentRound(round);
         if (clearQueueAfter) {
           setQueuedTickets([]);
@@ -812,53 +801,29 @@ export default function KenoPage() {
         }
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to place Keno ticket');
+      console.warn(err.response?.data?.message || 'Failed to place Keno ticket');
     } finally {
       setPlacing(false);
     }
   };
 
   const handlePlaceBet = async () => {
-    if (isAdmin) {
-      toast.error('Administrators cannot place Keno bets.');
-      return;
-    }
-    if (currentRound?.status !== 'betting') {
-      toast.error('Wait for the next betting round to open.');
-      return;
-    }
-    if (selectedNumbers.length < 1) {
-      toast.error('Pick at least 1 number.');
-      return;
-    }
+    if (isAdmin) return;
+    if (currentRound?.status !== 'betting') return;
+    if (selectedNumbers.length < 1) return;
     const numStake = parseFloat(stake);
-    if (!Number.isFinite(numStake) || numStake < limits.minStake || numStake > limits.maxStake) {
-      toast.error(`Stake must be between ${limits.minStake} and ${limits.maxStake} ETB.`);
-      return;
-    }
-    if (parseFloat(balance || 0) < numStake) {
-      toast.error(`Insufficient balance. Need ${numStake.toFixed(2)} ETB.`);
-      return;
-    }
+    if (!Number.isFinite(numStake) || numStake < limits.minStake || numStake > limits.maxStake) return;
+    if (parseFloat(balance || 0) < numStake) return;
 
     await submitBatchTickets([{ numbers: selectedNumbers, stake: numStake }], false);
   };
 
   const handlePlaceQueue = async () => {
-    if (isAdmin) {
-      toast.error('Administrators cannot place Keno bets.');
-      return;
-    }
-    if (currentRound?.status !== 'betting') {
-      toast.error('Wait for the next betting round to open.');
-      return;
-    }
+    if (isAdmin) return;
+    if (currentRound?.status !== 'betting') return;
     if (queuedTickets.length === 0) return;
     const totalStake = queuedTickets.reduce((sum, item) => sum + item.stake, 0);
-    if (parseFloat(balance || 0) < totalStake) {
-      toast.error(`Insufficient balance. Need ${totalStake.toFixed(2)} ETB.`);
-      return;
-    }
+    if (parseFloat(balance || 0) < totalStake) return;
     await submitBatchTickets(queuedTickets, true);
   };
 
@@ -924,14 +889,20 @@ export default function KenoPage() {
             <FaShieldAlt className="text-[#49b675] flex-shrink-0" size={11} />
           </div>
 
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((o) => !o)}
-            className="p-1 text-[#49b675] hover:text-[#6ee7a0] flex-shrink-0"
-            aria-label="Menu"
-          >
-            {mobileMenuOpen ? <FaTimes size={20} /> : <FaBars size={21} />}
-          </button>
+          <div className="flex items-center gap-1 flex-shrink-0">
+            <NotificationBell
+              buttonClassName="relative p-1.5 text-[#49b675] hover:text-[#6ee7a0]"
+              iconSize={16}
+            />
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((o) => !o)}
+              className="p-1 text-[#49b675] hover:text-[#6ee7a0] flex-shrink-0"
+              aria-label="Menu"
+            >
+              {mobileMenuOpen ? <FaTimes size={20} /> : <FaBars size={21} />}
+            </button>
+          </div>
         </div>
 
         {/* Compact mobile navigation drawer */}

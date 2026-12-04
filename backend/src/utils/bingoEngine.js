@@ -75,7 +75,7 @@ function cardToGrid(card) {
  * SERVER-SIDE winner validation.
  * Returns { isWinner: bool, pattern: string|null }
  */
-function validateWin(card, calledNumbers, patterns = ['horizontal', 'vertical', 'diagonal', 'full_house']) {
+function validateWin(card, calledNumbers, patterns = ['horizontal', 'vertical', 'diagonal', 'full_house', 'four_corners']) {
   const calledSet = new Set(calledNumbers);
   const cols = ['B', 'I', 'N', 'G', 'O'];
 

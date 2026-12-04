@@ -103,7 +103,7 @@ const or = {
     howGamesWork: 'Taphoonni Lamaanuu Akkamitti Hojjetu',
     bingoGuideTitle: 'Bingo Namoota Hedduu',
     bingoGuideEntry: 'Seensa: 20 – 500 ETB (Sadarkaa 4)',
-    bingoGuideDesc: 'Kutaa Bronze, Silver, Gold ykn Diamond makamaa kaardii #1–80 filadhaa. Lakkoofsota sekondii 5-5n waamamu irratti sarara guutaa 85% moo\'adhaa!',
+    bingoGuideDesc: 'Kutaa Bronze, Silver, Gold ykn Diamond makamaa kaardii #1–200 filadhaa. Lakkoofsota sekondii 5-5n waamamu irratti sarara ykn golee 4 guutaa 85% moo\'adhaa!',
     bingoGuideBtn: 'Kutaalee Bingo',
     kenoGuideTitle: 'Ethio Keno (1–80)',
     kenoGuideEntry: 'Qabsiisa: 10 – 5,000 ETB · Daqiiqaa 1-1n',
@@ -114,7 +114,7 @@ const or = {
   // Rooms
   rooms: {
     title: 'Kutaalee Tapaa',
-    subtitle: 'Kutaa filadhaa, lakkoofsa kaardii (1-80) filadhaa, kaffaltii seensaa kaffalaa taphadhaa. 85% kuufama badhaasaa injifataadhaf.',
+    subtitle: 'Kutaa filadhaa, lakkoofsa kaardii (1-200) filadhaa, kaffaltii seensaa kaffalaa taphadhaa. 85% kuufama badhaasaa injifataadhaf.',
     yourBalance: 'Dhaabbii Keessan',
     topUpBalance: 'Dhaabbii Guuti',
     entryFee: 'Kaffaltii Seensaa',
@@ -124,7 +124,7 @@ const or = {
     step1Title: 'Kutaa Filadhu',
     step1Desc: 'Kaffaltii seensaa feetu irratti hundaa\'uun filadhu',
     step2Title: 'Lakk. Kaardii Filadhu',
-    step2Desc: '1 hanga 80 lakkoofsa kamiiyyuu filadhu',
+    step2Desc: '1 hanga 200 lakkoofsa kamiiyyuu filadhu',
     step3Title: 'Lakkoofsota Mallattaa\'i',
     step3Desc: 'Lakkoofsota hunda sekondii muraasaatti waamu',
     step4Title: 'BINGO Waadii!',

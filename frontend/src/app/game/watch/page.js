@@ -11,7 +11,6 @@ import { PageLoader } from '../../../components/ui/LoadingSpinner';
 import useGameStore from '../../../store/gameStore';
 import { io } from 'socket.io-client';
 import { getSocketUrl } from '../../../lib/config';
-import toast from 'react-hot-toast';
 
 function WatchPageInner() {
   const router = useRouter();
@@ -76,7 +75,6 @@ function WatchPageInner() {
     socket.on('game_over', (data) => {
       setGameStatus('completed');
       setWinner(data.winner);
-      if (data.winner) toast.success(`🏆 ${data.winner.name} won ${data.winner.prize} ETB!`, { duration: 8000 });
     });
 
     return () => { socket.disconnect(); };
