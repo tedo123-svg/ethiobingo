@@ -1,23 +1,76 @@
 const crypto = require('crypto');
 
+const CARD_CACHE = new Map();
+
+/**
+ * Deterministic Fisher-Yates sample of `count` numbers from [min, max] seeded by (cardNumber, col).
+ */
+function getDeterministicSample(min, max, count, seedKey) {
+  const pool = [];
+  for (let i = min; i <= max; i++) pool.push(i);
+
+  // Derive deterministic uint32 values from SHA-256 chain
+  let digest = crypto.createHash('sha256').update(seedKey).digest();
+  let offset = 0;
+
+  for (let i = pool.length - 1; i > 0; i--) {
+    if (offset + 4 > digest.length) {
+      digest = crypto.createHash('sha256').update(digest).digest();
+      offset = 0;
+    }
+    const rand = digest.readUInt32BE(offset);
+    offset += 4;
+    const j = rand % (i + 1);
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+
+  return pool.slice(0, count);
+}
+
+const BINGO_RANGES = {
+  B: [1, 15],
+  I: [16, 30],
+  N: [31, 45],
+  G: [46, 60],
+  O: [61, 75],
+};
+
+function cloneCard(card) {
+  return {
+    B: [...card.B],
+    I: [...card.I],
+    N: [...card.N],
+    G: [...card.G],
+    O: [...card.O],
+  };
+}
+
 /**
  * BINGO CARD GENERATION
  * B: 1-15, I: 16-30, N: 31-45, G: 46-60, O: 61-75
  * N[2] (index 2 of N column) is the FREE space.
+ * When `cardNumber` is provided, the numbers and their positions are constant for that cardNumber.
  */
-function generateBingoCard() {
-  const ranges = {
-    B: [1, 15],
-    I: [16, 30],
-    N: [31, 45],
-    G: [46, 60],
-    O: [61, 75],
-  };
+function generateBingoCard(cardNumber) {
+  const parsed = cardNumber !== undefined && cardNumber !== null ? parseInt(cardNumber, 10) : null;
+  if (Number.isInteger(parsed) && parsed > 0) {
+    if (CARD_CACHE.has(parsed)) {
+      return cloneCard(CARD_CACHE.get(parsed));
+    }
+
+    const card = {};
+    for (const [col, [min, max]] of Object.entries(BINGO_RANGES)) {
+      card[col] = getDeterministicSample(min, max, 5, `ethio-bingo-card-${parsed}-${col}`);
+    }
+    card.N[2] = 0;
+
+    CARD_CACHE.set(parsed, card);
+    return cloneCard(card);
+  }
 
   const card = {};
-  for (const [col, [min, max]] of Object.entries(ranges)) {
-    const nums = getSecureRandomSample(min, max, 5);
-    card[col] = nums;
+  for (const [col, [min, max]] of Object.entries(BINGO_RANGES)) {
+    card[col] = getSecureRandomSample(min, max, 5);
   }
 
   // N[2] = FREE space

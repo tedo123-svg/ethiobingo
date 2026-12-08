@@ -173,7 +173,7 @@ class GameManager {
       if (availableCards.length === 0) break;
 
       const cardNum = availableCards.pop();
-      const card = generateBingoCard();
+      const card = generateBingoCard(cardNum);
       const participantId = uuidv4();
       const cardId = uuidv4();
 
@@ -464,7 +464,7 @@ class GameManager {
         }
 
         const isDemo = process.env.DEMO_MODE === 'true';
-        const newCard = generateBingoCard();
+        const newCard = generateBingoCard(cardNum);
         const newParticipantId = uuidv4();
         const newCardId = uuidv4();
 
@@ -548,7 +548,7 @@ class GameManager {
         return socket.emit('error', { message: 'Please select a card number between 1 and 200.' });
       }
 
-      const card = generateBingoCard();
+      const card = generateBingoCard(cardNum);
       const participantId = uuidv4();
       const cardId = uuidv4();
       const isDemo = process.env.DEMO_MODE === 'true';
