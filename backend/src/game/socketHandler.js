@@ -20,7 +20,7 @@ function initializeSocket(io) {
 
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
       const result = await query(
-        'SELECT id, player_id, full_name, account_status, role FROM users WHERE id = $1',
+        'SELECT id, player_id, full_name, account_status, role, self_excluded, self_exclusion_until FROM users WHERE id = $1',
         [decoded.userId]
       );
 
@@ -50,6 +50,23 @@ function initializeSocket(io) {
 
     socket.on('keno:leave', () => {
       socket.leave('keno');
+    });
+
+    // Fast WebSocket Keno bet placement (bypasses HTTP/CORS overhead)
+    socket.on('keno:bet_batch', async (data = {}, ack) => {
+      try {
+        const result = await kenoManager.placeBetBatch(socket.userId, {
+          tickets: data.tickets,
+          user: socket.user,
+        });
+        if (typeof ack === 'function') {
+          ack({ success: true, data: result });
+        }
+      } catch (err) {
+        if (typeof ack === 'function') {
+          ack({ success: false, message: err.message || 'Failed to place Keno ticket' });
+        }
+      }
     });
 
     // Player joins a bingo room

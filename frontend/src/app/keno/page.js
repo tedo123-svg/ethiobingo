@@ -66,7 +66,7 @@ const KenoBoardCell = memo(function KenoBoardCell({ num, isSelected, isDrawn, is
     <button
       type="button"
       onClick={() => onToggle(num)}
-      className={`relative aspect-square rounded border text-[15px] sm:text-base font-bold flex items-center justify-center transition-colors duration-75 active:scale-95 ${cellClasses}`}
+      className={`relative aspect-square rounded border text-[15px] sm:text-base font-bold flex items-center justify-center touch-manipulation select-none active:scale-95 ${cellClasses}`}
     >
       {(isHot || isCold) && !isSelected && !isDrawn && (
         <span
@@ -771,37 +771,96 @@ export default function KenoPage() {
   };
 
   const submitBatchTickets = async (ticketsToSend, clearQueueAfter) => {
-    setPlacing(true);
+    const payload = ticketsToSend.map((item) => ({ numbers: item.numbers, stake: item.stake }));
+    const totalStake = payload.reduce((sum, item) => sum + Number(item.stake || 0), 0);
+    const prevBalance = parseFloat(balance || 0);
+    const roundSnapshot = currentRound;
+    const nowIso = new Date().toISOString();
+
+    const tempTickets = payload.map((item, idx) => ({
+      id: `temp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+      round_id: roundSnapshot?.id,
+      round_number: roundSnapshot?.round_number,
+      round_status: roundSnapshot?.status || 'betting',
+      selected_numbers: item.numbers,
+      spots: item.numbers.length,
+      stake: item.stake,
+      matched_numbers: [],
+      matches_count: 0,
+      multiplier: 0,
+      payout: 0,
+      status: 'pending',
+      created_at: nowIso,
+    }));
+    const tempIds = new Set(tempTickets.map((t) => t.id));
+
+    // Optimistic instant UI: clear board & update balance/tickets immediately without blocking next pick
+    if (clearQueueAfter) {
+      setQueuedTickets([]);
+    } else if (!keepNumbers) {
+      setSelectedNumbers([]);
+    } else {
+      setPlacing(true);
+    }
+    updateBalance(Math.max(0, +(prevBalance - totalStake).toFixed(2)));
+    setMyTickets((prev) => [...tempTickets.slice().reverse(), ...prev]);
+
+    const sendViaHttp = async () => {
+      const res = payload.length === 1
+        ? await api.post('/keno/bet', payload[0])
+        : await api.post('/keno/bet-batch', { tickets: payload });
+      return res.data;
+    };
+
+    const sendViaSocketOrHttp = () => {
+      if (!socket?.connected) return sendViaHttp();
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          sendViaHttp().then(resolve).catch(reject);
+        }, 4000);
+        socket.emit('keno:bet_batch', { tickets: payload }, (resp) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (resp?.success) resolve(resp);
+          else reject(new Error(resp?.message || 'Failed to place Keno ticket'));
+        });
+      });
+    };
+
     try {
-      const res = ticketsToSend.length === 1
-        ? await api.post('/keno/bet', { numbers: ticketsToSend[0].numbers, stake: ticketsToSend[0].stake })
-        : await api.post('/keno/bet-batch', {
-            tickets: ticketsToSend.map((item) => ({ numbers: item.numbers, stake: item.stake })),
-          });
-      if (res.data.success) {
-        const data = res.data.data;
+      const resp = await sendViaSocketOrHttp();
+      if (resp?.success) {
+        const data = resp.data;
         const tickets = Array.isArray(data.tickets) ? data.tickets : (data.ticket ? [data.ticket] : []);
         const { round, balanceAfter } = data;
         setCurrentRound(round);
-        if (clearQueueAfter) {
-          setQueuedTickets([]);
-        } else if (!keepNumbers) {
-          setSelectedNumbers([]);
-        }
         const insertedIds = new Set(tickets.map((t) => t.id));
         const decorated = tickets
           .slice()
           .reverse()
           .map((t) => ({ ...t, round_number: round.round_number, round_status: round.status }));
-        setMyTickets((prev) => [...decorated, ...prev.filter((item) => !insertedIds.has(item.id))]);
+        setMyTickets((prev) => [
+          ...decorated,
+          ...prev.filter((item) => !tempIds.has(item.id) && !insertedIds.has(item.id)),
+        ]);
         if (typeof balanceAfter === 'number') {
           updateBalance(balanceAfter);
-        } else {
-          refreshBalance(true);
         }
       }
     } catch (err) {
-      console.warn(err.response?.data?.message || 'Failed to place Keno ticket');
+      // Roll back optimistic state on failure
+      setMyTickets((prev) => prev.filter((item) => !tempIds.has(item.id)));
+      refreshBalance(true);
+      if (clearQueueAfter) {
+        setQueuedTickets((prev) => (prev.length === 0 ? ticketsToSend : prev));
+      } else if (!keepNumbers && ticketsToSend.length === 1) {
+        setSelectedNumbers((prev) => (prev.length === 0 ? ticketsToSend[0].numbers : prev));
+      }
+      console.warn(err.response?.data?.message || err.message || 'Failed to place Keno ticket');
     } finally {
       setPlacing(false);
     }
