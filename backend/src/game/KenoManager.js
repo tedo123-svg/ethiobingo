@@ -384,16 +384,30 @@ class KenoManager {
   }
 
   async runDraw(roundId) {
-    const drawnNumbers = drawKenoNumbers();
-
     const updatedRound = await withTransaction(async (client) => {
-      const res = await client.query(
+      const lockRes = await client.query(
         `UPDATE keno_rounds
          SET status = 'drawing',
-             drawn_numbers = $1,
              started_at = NOW(),
              updated_at = NOW()
-         WHERE id = $2 AND status = 'betting'
+         WHERE id = $1 AND status = 'betting'
+         RETURNING *`,
+        [roundId]
+      );
+      if (lockRes.rows.length === 0) return null;
+
+      const ticketsRes = await client.query(
+        "SELECT selected_numbers FROM keno_tickets WHERE round_id = $1 AND status = 'pending'",
+        [roundId]
+      );
+      const pickedNumbers = ticketsRes.rows.flatMap((row) => row.selected_numbers || []);
+      const drawnNumbers = drawKenoNumbers(pickedNumbers);
+
+      const res = await client.query(
+        `UPDATE keno_rounds
+         SET drawn_numbers = $1,
+             updated_at = NOW()
+         WHERE id = $2
          RETURNING *`,
         [drawnNumbers, roundId]
       );
@@ -404,6 +418,8 @@ class KenoManager {
       await this.startOrResumeRound();
       return;
     }
+
+    const drawnNumbers = updatedRound.drawn_numbers || [];
 
     this.currentRound = updatedRound;
     this.revealedNumbers = [];
