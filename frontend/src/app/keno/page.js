@@ -16,7 +16,7 @@ import NotificationBell from '../../components/layout/NotificationBell';
 import api from '../../lib/api';
 import { PageLoader } from '../../components/ui/LoadingSpinner';
 
-const STAKE_PRESETS = [10, 20, 50, 100, 500, 1000];
+const STAKE_PRESETS = [2, 10, 20, 50, 100, 500];
 const BOARD_NUMBERS = Array.from({ length: 80 }, (_, i) => i + 1);
 const TEN_SLOTS = Array.from({ length: 10 }, (_, i) => i);
 const ELEVEN_HITS = Array.from({ length: 11 }, (_, i) => i);
@@ -506,7 +506,7 @@ export default function KenoPage() {
   const [liveTickets, setLiveTickets] = useState([]);
   const [leaders, setLeaders] = useState([]);
   const [paytable, setPaytable] = useState({});
-  const [limits, setLimits] = useState({ minStake: 10, maxStake: 5000, maxSpots: 10, drawCount: 20 });
+  const [limits, setLimits] = useState({ minStake: 2, maxStake: 5000, maxWin: 100000, maxSpots: 10, drawCount: 20 });
 
   const [selectedNumbers, setSelectedNumbers] = useState([]);
   const [queuedTickets, setQueuedTickets] = useState([]);
@@ -522,6 +522,7 @@ export default function KenoPage() {
   const [mobileTab, setMobileTab] = useState('game'); // 'game' | 'history' | 'results' | 'statistics' | 'leaders'
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const autoSwitchedToMyRef = useRef(false);
 
   useEffect(() => { initialize(); }, []);
 
@@ -549,7 +550,13 @@ export default function KenoPage() {
     if (data.limits) setLimits(data.limits);
     if (data.currentRound?.status === 'drawing') {
       setMobileTab('game');
-      setFeedTab((prev) => (prev === 'paytable' ? 'paytable' : 'my'));
+      setFeedTab((prev) => {
+        if (prev === 'all') {
+          autoSwitchedToMyRef.current = true;
+          return 'my';
+        }
+        return prev;
+      });
     }
   }, []);
 
@@ -586,6 +593,10 @@ export default function KenoPage() {
     const onState = (data) => applyState(data);
     const onRoundStats = (data) => {
       if (data.round) setCurrentRound(data.round);
+      if (Array.isArray(data.liveTickets)) {
+        setLiveTickets(data.liveTickets);
+        return;
+      }
       const incoming = Array.isArray(data.latestTickets)
         ? data.latestTickets
         : (data.latestTicket ? [data.latestTicket] : []);
@@ -601,7 +612,13 @@ export default function KenoPage() {
       setTargetNumbers([]);
       setRevealedNumbers([]);
       setMobileTab('game');
-      setFeedTab((prev) => (prev === 'paytable' ? 'paytable' : 'my'));
+      setFeedTab((prev) => {
+        if (prev === 'all') {
+          autoSwitchedToMyRef.current = true;
+          return 'my';
+        }
+        return prev;
+      });
       setCurrentRound((prev) => prev ? {
         ...prev,
         id: data.roundId,
@@ -661,7 +678,11 @@ export default function KenoPage() {
     const onNewRound = (data) => {
       setTargetNumbers([]);
       setRevealedNumbers([]);
-      setLiveTickets([]);
+      setLiveTickets(Array.isArray(data.liveTickets) ? data.liveTickets : []);
+      if (autoSwitchedToMyRef.current) {
+        autoSwitchedToMyRef.current = false;
+        setFeedTab((prev) => (prev === 'my' ? 'all' : prev));
+      }
       if (data.round) setCurrentRound(data.round);
       if (typeof data.remainingSeconds === 'number') setInitialCountdown(data.remainingSeconds);
     };
@@ -911,6 +932,8 @@ export default function KenoPage() {
   const activePaytable = spots > 0 ? (paytable[spots] || {}) : {};
   const numericStake = Number.isFinite(parseFloat(stake)) ? Math.max(0, parseFloat(stake)) : 0;
   const maxMultiplier = Object.values(activePaytable).reduce((max, m) => Math.max(max, m), 0);
+  const maxWinCap = limits.maxWin || 100000;
+  const maxPotentialWin = Math.min(maxWinCap, +(numericStake * maxMultiplier).toFixed(2));
   const isDrawing = currentRound?.status === 'drawing' || revealedNumbers.length < targetNumbers.length;
   const isDrawView = isDrawing || currentRound?.status === 'drawing' || currentRound?.status === 'completed';
   const latestBall = isDrawing && revealedNumbers.length > 0 ? revealedNumbers[revealedNumbers.length - 1] : null;
@@ -1134,7 +1157,7 @@ export default function KenoPage() {
                     <div className="flex items-center justify-between text-[11px] text-gray-400 mb-1">
                       <span>{t('keno.stake')} ({limits.minStake}–{limits.maxStake} {t('etb')})</span>
                       <span className="text-[#52c97e] font-bold">
-                        {spots > 0 ? `${t('keno.max')} ${(numericStake * maxMultiplier).toLocaleString()} ${t('etb')}` : t('keno.pickNumbers')}
+                        {spots > 0 ? `${t('keno.max')} ${maxPotentialWin.toLocaleString()} ${t('etb')}` : t('keno.pickNumbers')}
                       </span>
                     </div>
                     <input
@@ -1840,6 +1863,9 @@ export default function KenoPage() {
             <div className="p-4 overflow-y-auto space-y-3 text-xs text-gray-300">
               <p>{t('keno.paymentsDesc1')}</p>
               <p>{t('keno.paymentsDesc2')}</p>
+              <p className="text-[#52c97e] font-semibold">
+                {t('keno.maxWinCap', { max: maxWinCap.toLocaleString() })}
+              </p>
 
               <div className="overflow-x-auto rounded-lg border border-[#2c3235]">
                 <table className="w-full text-center border-collapse text-[11px]">

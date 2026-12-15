@@ -1,7 +1,8 @@
 const crypto = require('crypto');
 
-const KENO_MIN_STAKE = 10;
+const KENO_MIN_STAKE = 2;
 const KENO_MAX_STAKE = 5000;
+const KENO_MAX_WIN = 100000;
 const KENO_MAX_SPOTS = 10;
 const KENO_BOARD_MAX = 80;
 const KENO_DRAW_COUNT = 20;
@@ -114,13 +115,15 @@ function evaluateKenoTicket(selectedNumbers, drawnNumbers, stake) {
   const matchesCount = matchedNumbers.length;
   const spots = selectedNumbers.length;
   const multiplier = KENO_PAYTABLE[spots]?.[matchesCount] || 0;
-  const payout = +(Number(stake) * multiplier).toFixed(2);
+  const rawPayout = +(Number(stake) * multiplier).toFixed(2);
+  const payout = Math.min(KENO_MAX_WIN, rawPayout);
   return { matchedNumbers, matchesCount, multiplier, payout };
 }
 
 module.exports = {
   KENO_MIN_STAKE,
   KENO_MAX_STAKE,
+  KENO_MAX_WIN,
   KENO_MAX_SPOTS,
   KENO_BOARD_MAX,
   KENO_DRAW_COUNT,

@@ -2,6 +2,7 @@ const { query, withTransaction } = require('../database/db');
 const {
   KENO_MIN_STAKE,
   KENO_MAX_STAKE,
+  KENO_MAX_WIN,
   KENO_MAX_SPOTS,
   KENO_DRAW_COUNT,
   KENO_ROUND_DURATION_SECONDS,
@@ -15,7 +16,7 @@ const { debitWallet, creditWallet } = require('../utils/walletService');
 const DRAW_REVEAL_INTERVAL_MS = 1000;
 const POST_DRAW_PAUSE_MS = 5000;
 const DEMO_KENO_TICKETS_COUNT = 200;
-const DEMO_KENO_STAKES = [10, 20, 20, 50, 50, 100, 200, 500];
+const DEMO_KENO_STAKES = [2, 5, 10, 20, 20, 50, 50, 100, 200, 500];
 const DEMO_KENO_SPOTS = [2, 2, 3, 3, 3, 4, 4, 5, 6, 7, 8, 10];
 const DEMO_PREFIXES = ['0', '5', '9', '1', '3', 'E', '7', '2'];
 const DEMO_SUFFIXES = ['0', '1', '4', '7', '8', '2', '5', '9'];
@@ -106,7 +107,7 @@ class KenoManager {
         user_id UUID NOT NULL REFERENCES users(id),
         selected_numbers INTEGER[] NOT NULL,
         spots INTEGER NOT NULL CHECK (spots >= 1 AND spots <= 10),
-        stake DECIMAL(12,2) NOT NULL CHECK (stake >= 10 AND stake <= 5000),
+        stake DECIMAL(12,2) NOT NULL CHECK (stake >= 2 AND stake <= 5000),
         matched_numbers INTEGER[] DEFAULT '{}',
         matches_count INTEGER DEFAULT 0,
         multiplier DECIMAL(10,2) DEFAULT 0.00,
@@ -123,6 +124,30 @@ class KenoManager {
       CREATE INDEX IF NOT EXISTS idx_keno_tickets_user_created ON keno_tickets(user_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_keno_tickets_won_payout ON keno_tickets(payout DESC, created_at DESC) WHERE status = 'won' AND payout > 0;
       CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_created ON wallet_transactions(user_id, created_at DESC);
+
+      DO $$
+      DECLARE
+        r RECORD;
+      BEGIN
+        FOR r IN
+          SELECT conname
+          FROM pg_constraint
+          WHERE conrelid = 'keno_tickets'::regclass
+            AND contype = 'c'
+            AND pg_get_constraintdef(oid) ~ 'stake'
+            AND pg_get_constraintdef(oid) !~ 'stake\\s*>=\\s*\\(?2\\b'
+        LOOP
+          EXECUTE format('ALTER TABLE keno_tickets DROP CONSTRAINT %I', r.conname);
+        END LOOP;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conrelid = 'keno_tickets'::regclass
+            AND conname = 'keno_tickets_stake_check'
+        ) THEN
+          ALTER TABLE keno_tickets
+            ADD CONSTRAINT keno_tickets_stake_check CHECK (stake >= 2 AND stake <= 5000);
+        END IF;
+      END $$;
     `);
   }
 
@@ -186,6 +211,7 @@ class KenoManager {
     }
     this.io.to('keno').emit('keno:round_stats', {
       round: this.formatRoundSummary(this.currentRound),
+      liveTickets: this.getCombinedLiveTickets(),
     });
   }
 
@@ -866,6 +892,7 @@ class KenoManager {
       limits: {
         minStake: KENO_MIN_STAKE,
         maxStake: KENO_MAX_STAKE,
+        maxWin: KENO_MAX_WIN,
         maxSpots: KENO_MAX_SPOTS,
         drawCount: KENO_DRAW_COUNT,
         roundSeconds: KENO_ROUND_DURATION_SECONDS,

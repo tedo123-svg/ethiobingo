@@ -477,7 +477,7 @@ CREATE TABLE IF NOT EXISTS keno_tickets (
     user_id UUID NOT NULL REFERENCES users(id),
     selected_numbers INTEGER[] NOT NULL,
     spots INTEGER NOT NULL CHECK (spots >= 1 AND spots <= 10),
-    stake DECIMAL(12,2) NOT NULL CHECK (stake >= 10 AND stake <= 5000),
+    stake DECIMAL(12,2) NOT NULL CHECK (stake >= 2 AND stake <= 5000),
     matched_numbers INTEGER[] DEFAULT '{}',
     matches_count INTEGER DEFAULT 0,
     multiplier DECIMAL(10,2) DEFAULT 0.00,
